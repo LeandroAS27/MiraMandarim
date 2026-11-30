@@ -137,7 +137,7 @@ A professora pode deixar os alunos desenharem. Vem **desligado** e só ela muda,
 
 ## Preferências locais
 
-O modo do **pinyin** (sempre, só ao passar o mouse ou escondido), mostrar/esconder **tradução**, **legenda**, **fixar frase** e **fixar a barra de ferramentas** são **individuais**: valem só na tela de quem mudou, ficam no `localStorage` (`miro-mandarim:prefs`) e **nunca** são enviadas pelo WebSocket nem sincronizadas (há teste para isso). O mesmo vale para o zoom.
+O modo do **pinyin da própria tela da professora** (sempre, só ao passar o mouse ou escondido), mostrar/esconder **tradução**, **legenda**, **fixar frase** e **fixar a barra de ferramentas** são **individuais**: valem só na tela de quem mudou, ficam no `localStorage` (`miro-mandarim:prefs`) e **nunca** são enviadas pelo WebSocket nem sincronizadas (há teste para isso). O mesmo vale para o zoom.
 
 ## Protocolo JSON
 
@@ -166,13 +166,14 @@ Toda mensagem tem `type` e `clientId`. O `clientId` é gerado a cada carregament
 | `strokes_clear` | — | só admin |
 | `strokes_add` | `strokes: [{ id, cor, w, pts }]` (rascunho confirmado; até 100) | aluno (com a chave ligada) e admin |
 | `set_alunos_desenham` | `ativo: boolean` | só admin |
+| `set_pinyin_alunos` | `modo: "sempre" \| "hover" \| "oculto"` | só admin |
 | `stroke_preview` | `stroke` parcial (só repassada, nunca gravada) | só admin |
 
 **Servidor → navegador**
 
 | type | para quem | campos |
 | --- | --- | --- |
-| `snapshot` | quem entrou | `papel`, `cor`, `state`, `strokes`, `config: { alunosDesenham }`, `autor`, `palavras` (extras), `sessao?` (`{ id?, expiraEm }`, só alunos) |
+| `snapshot` | quem entrou | `papel`, `cor`, `state`, `strokes`, `config: { alunosDesenham, pinyinAlunos }`, `autor`, `palavras` (extras), `sessao?` (`{ id?, expiraEm }`, só alunos) |
 | `presence` | todos | `users: [{ clientId, nome, papel, cor }]` |
 | `move`, `add`, `remove`, `cursor` | os outros | os mesmos campos da mensagem original |
 | `reset` | todos | `to` (`"empty"` ou `"saved"`), `state`, `strokes` |
@@ -181,7 +182,7 @@ Toda mensagem tem `type` e `clientId`. O `clientId` é gerado a cada carregament
 | `stroke_remove` | os outros | `id` |
 | `strokes_clear` | os outros | — |
 | `strokes_add` | os outros | `strokes` (cada um com `autor`) |
-| `config` | todos | `alunosDesenham: boolean` |
+| `config` | todos | `alunosDesenham: boolean`, `pinyinAlunos: "sempre" \| "hover" \| "oculto"` (a configuração inteira, sempre) |
 | `palavras` | todos | `items`: lista completa das palavras extras |
 | `saved` | quem salvou | `meta: { id, nome, em, total }` |
 | `savedList` | quem pediu | `items: [{ id, nome, em, total }]` |
@@ -314,7 +315,8 @@ Premissas: cada pessoa move o mouse sobre o quadro em 30% do tempo, cursor a no 
   - **Sempre visível** (padrão): o pinyin fica embaixo do caractere.
   - **Só ao passar o mouse:** o pinyin **aparece dentro do próprio post-it, embaixo do caractere**, com um fade curto (cerca de 0,18 s). O espaço da linha fica reservado, então o cartão não "pula". No celular e no tablet, um **toque rápido** no cartão o revela por alguns segundos (como na tradução). Respeita "reduzir movimento" do sistema (sem animação). Serve para o aluno tentar ler antes de ver o pinyin.
   - **Escondido:** só o caractere.
-  - Quem tinha o pinyin ligado ou desligado antes continua como estava (vira "sempre" ou "escondido"). Não há controle da professora sobre o pinyin dos alunos: é decisão de cada tela.
+  - Quem tinha o pinyin ligado ou desligado antes continua como estava (vira "sempre" ou "escondido").
+  - **Quem controla o pinyin dos alunos é a professora.** No menu **Pinyin** dela há duas escolhas separadas: as três primeiras valem só para a **tela dela**; as três de baixo ("Alunos: sempre visível / só ao passar o mouse / escondido") valem para **todos os alunos da sala, na hora**: se ela põe "sempre visível", aparece para todos; "só ao passar o mouse" faz o pinyin entrar no post-it ao passar o mouse (no toque, com um toque rápido no cartão); "escondido" deixa só o caractere. O aluno **não muda isso**: o menu Pinyin dele só mostra, desligado, o modo definido pela professora ("Definido pela professora"), e o que ele tinha guardado antes é ignorado. A escolha é da sala (fica gravada, uma linha só quando a professora muda), vale também para quem entra depois, e o padrão é "sempre visível".
 - **Cor por classe gramatical** (`src/theme/classes.ts`). O botão **Legenda** abre e fecha a legenda.
 
 ### Tela cheia e "Adicionar à Tela de Início"
