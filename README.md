@@ -101,7 +101,17 @@ A admin escreve na lousa com uma caneta; os **alunos só veem** os desenhos, em 
 - Na caneta e no apagador o **arraste de post-its fica desligado**, inclusive o do banco de palavras. **Esc** volta ao modo Mover. O modo é só local (não vai ao servidor nem às preferências).
 - Com dois dedos (pinça), o traço em andamento é cancelado para o zoom funcionar.
 
-**Limites** (conferidos no cliente e no servidor): só as 5 cores; espessura só a permitida (hoje 4); **até 400 pontos por traço** (depois da simplificação) e **até 300 traços por quadro**; pontos têm de ser números finitos (coordenadas fora do quadro são ajustadas para dentro). Passou disso, o servidor responde `error` (`mensagem_invalida` ou `limite`).
+**Limites** (conferidos no cliente e no servidor): só as 5 cores; espessura só a permitida (hoje 4); **até 400 pontos por traço** (depois da simplificação) e **até 600 traços por quadro**; pontos têm de ser números finitos (coordenadas fora do quadro são ajustadas para dentro). Passou disso, o servidor responde `error` (`mensagem_invalida` ou `limite`).
+
+### Alunos desenhando (a professora libera)
+
+A professora pode deixar os alunos desenharem. Vem **desligado** e só ela muda, em **Quadro › Alunos podem desenhar** (vale na hora para todos; desligar não apaga o que já foi enviado).
+
+- **Rascunho com confirmação:** o aluno desenha na caneta, mas o traço fica **só na tela dele** (mais claro) e **nada vai pela rede**. Ele apaga e refaz à vontade. Quando acha que está certo, aperta **Enviar** na pílula "Rascunho: N traços": todos os traços vão **numa única mensagem** (`strokes_add`) e aparecem para todos. **Descartar** apaga o rascunho. Não há prévia ao vivo dos alunos (a da professora continua).
+- **Cada aluno apaga só o que enviou** (e o rascunho dele). A professora apaga **qualquer** traço e é a única que usa **Apagar todos os desenhos**. O aluno continua sem lixeira.
+- **Quem desenhou:** o servidor carimba cada traço com o autor (`"admin"` ou um código do aluno, derivado da sessão dele, então continua o mesmo depois de recarregar a página; o cliente nunca escolhe o autor e o código não revela a sessão).
+- **Limites:** **100 traços enviados por aluno** (cerca de 11 caracteres, já que um caractere tem em média ~9 traços; uma palavra de 2 caracteres ≈ 18) e **600 no quadro todo** (subiu de 300 para caberem vários alunos). A lista de traços tem ~1,4 MB no pior caso de 300; com 600 e traços longos o limite de 8 MB por linha do Durable Object continua com folga para o uso real.
+- **Cota:** o custo do aluno é **uma mensagem por rascunho enviado** (e uma gravação), não por traço nem por ponto: 30 alunos mandando 5 rascunhos cada ≈ 150 mensagens (≈ 8 requisições). Sem prévia dos alunos, o custo praticamente some.
 
 **Salvar, abrir e limpar:** os traços entram no **snapshot** de quem conecta no meio da aula; entram **ao salvar um quadro com nome** e **voltam ao abrir** o quadro salvo, para todos os conectados; **Limpar quadro** também os apaga. Quadros salvos antes da caneta abrem sem traços.
 
@@ -151,16 +161,18 @@ Toda mensagem tem `type` e `clientId`. O `clientId` é gerado a cada carregament
 | `addPalavra` | `palavra: { hanzi, pinyin, traducao, classe }` | só admin |
 | `editPalavra` | `id`, `palavra` | só admin |
 | `removePalavra` | `id` | só admin |
-| `stroke_add` | `stroke: { id, cor, w, pts }` (traço completo, ao soltar) | só admin |
-| `stroke_remove` | `id` do traço | só admin |
+| `stroke_add` | `stroke: { id, cor, w, pts }` (traço completo, ao soltar) | admin (e aluno, quando a chave está ligada) |
+| `stroke_remove` | `id` do traço | admin (qualquer traço) e aluno (só os dele) |
 | `strokes_clear` | — | só admin |
+| `strokes_add` | `strokes: [{ id, cor, w, pts }]` (rascunho confirmado; até 100) | aluno (com a chave ligada) e admin |
+| `set_alunos_desenham` | `ativo: boolean` | só admin |
 | `stroke_preview` | `stroke` parcial (só repassada, nunca gravada) | só admin |
 
 **Servidor → navegador**
 
 | type | para quem | campos |
 | --- | --- | --- |
-| `snapshot` | quem entrou | `papel`, `cor`, `state`, `strokes`, `palavras` (extras), `sessao?` (`{ id?, expiraEm }`, só alunos) |
+| `snapshot` | quem entrou | `papel`, `cor`, `state`, `strokes`, `config: { alunosDesenham }`, `autor`, `palavras` (extras), `sessao?` (`{ id?, expiraEm }`, só alunos) |
 | `presence` | todos | `users: [{ clientId, nome, papel, cor }]` |
 | `move`, `add`, `remove`, `cursor` | os outros | os mesmos campos da mensagem original |
 | `reset` | todos | `to` (`"empty"` ou `"saved"`), `state`, `strokes` |
@@ -168,6 +180,8 @@ Toda mensagem tem `type` e `clientId`. O `clientId` é gerado a cada carregament
 | `stroke_add`, `stroke_preview` | os outros | `stroke` |
 | `stroke_remove` | os outros | `id` |
 | `strokes_clear` | os outros | — |
+| `strokes_add` | os outros | `strokes` (cada um com `autor`) |
+| `config` | todos | `alunosDesenham: boolean` |
 | `palavras` | todos | `items`: lista completa das palavras extras |
 | `saved` | quem salvou | `meta: { id, nome, em, total }` |
 | `savedList` | quem pediu | `items: [{ id, nome, em, total }]` |
@@ -274,7 +288,7 @@ Premissas: cada pessoa move o mouse sobre o quadro em 30% do tempo, cursor a no 
 - **`wrangler dev` e `wrangler deploy` desta versão ainda não foram executados.** As regras (papéis, sessões, quadros salvos, palavras extras, protocolo, store com WebSocket falso) têm testes; os Durable Objects em si (Hibernation API, `serializeAttachment`, `ctx.storage`, chamadas RPC da sala para `PROFESSORA`, o `POST /api/salas` e o fechamento 4004 pelo Worker) só foram escritos conforme a documentação e precisam ser validados rodando.
 - Dois navegadores na mesma sala, sessão de aluno vencendo de verdade (4 horas), reconexão e hibernação reais.
 - Toque real em celular (segurar para arrastar, pinça) e os formulários/janelas novos no celular.
-- **Caneta com stylus e com toque reais** (rejeição de palma, pressão, `touch-action` em cada navegador) e o desempenho com 300 traços longos; os testes cobrem a lógica, o servidor, o store e a camada em jsdom, não o hardware.
+- **Caneta com stylus e com toque reais** (rejeição de palma, pressão, `touch-action` em cada navegador) e o desempenho com 600 traços longos; os testes cobrem a lógica, o servidor, o store e a camada em jsdom, não o hardware.
 
 ## Como usar o quadro
 
