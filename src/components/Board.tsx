@@ -24,6 +24,7 @@ import { Draggable } from './Draggable'
 import { SentencePanel } from './SentencePanel'
 import { StickyNote } from './StickyNote'
 import { Legend } from './Legend'
+import { pinyinEfetivo } from '../lib/pinyin'
 import { arrasteDePostitLigado, modoEfetivo, type Modo } from '../lib/desenho'
 import { alternar, cartoesNoRetangulo, limitarDeslocamento, moverGrupo, podar, retanguloEntre, unir, type Retangulo } from '../lib/selecao'
 import { COR_PADRAO, MAX_TRACOS_ALUNO, type CorId, type Stroke } from '../shared/tracos'
@@ -148,6 +149,8 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
     if (isAdmin) saveUltimaSala(boardId)
   }, [isAdmin, boardId])
   const [prefs, updatePrefs] = usePreferences()
+  // Pinyin: a professora vê o que escolheu para a tela dela; os alunos seguem o que ela definiu para a sala
+  const pinyinTela = pinyinEfetivo(isAdmin, prefs.pinyin, meta.pinyinAlunos)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [hsk, setHsk] = useState<HskFilter>('all')
@@ -559,7 +562,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
           onQuery={setQuery}
           hsk={hsk}
           onHsk={setHsk}
-          pinyin={prefs.pinyin}
+          pinyin={pinyinTela}
           showTraducao={prefs.showTraducao}
         />
         <Toolbar
@@ -584,6 +587,8 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
           onChangeName={onChangeName}
           onNewRoom={onNewRoom}
           onLeave={onLeave}
+          pinyinAlunos={meta.pinyinAlunos}
+          onPinyinAlunos={(modo) => store.setPinyinAlunos(modo)}
           alunosDesenham={meta.alunosDesenham}
           onAlunosDesenham={(ativo) => store.setAlunosDesenham(ativo)}
           telaCheia={tela.ativa}
@@ -617,7 +622,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
                   key={i.instanceId}
                   instance={i}
                   palavra={palavraById[i.palavraId]}
-                  pinyin={prefs.pinyin}
+                  pinyin={pinyinTela}
                   showTraducao={prefs.showTraducao}
                   onRemove={removeNote}
                   onDuplicate={duplicateNote}
@@ -720,7 +725,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
               <StickyNote
                 palavra={activePalavra}
                 variant="overlay"
-                pinyin={prefs.pinyin}
+                pinyin={pinyinTela}
                 showTraducao={prefs.showTraducao}
               />
             </div>

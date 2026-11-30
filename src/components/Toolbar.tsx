@@ -3,7 +3,7 @@ import type { PresenceUser } from '../shared/protocol'
 import type { ConnStatus } from '../store/RealtimeBoardStore'
 import type { Prefs } from '../store/preferences'
 import { useConfirm } from '../hooks/useConfirm'
-import { MODOS_PINYIN } from '../lib/pinyin'
+import { MODOS_PINYIN, type ModoPinyin } from '../lib/pinyin'
 import { Menu, type MenuItem } from './Menu'
 import { PresenceBar } from './PresenceBar'
 import styles from './Toolbar.module.css'
@@ -28,6 +28,9 @@ interface Props {
   onChangeName: () => void
   onNewRoom: () => void
   onLeave: () => void
+  /** Como o pinyin aparece para os alunos (a professora define; eles só veem o que ela escolheu). */
+  pinyinAlunos: ModoPinyin
+  onPinyinAlunos: (modo: ModoPinyin) => void
   /** A professora liberou o desenho dos alunos? (só a admin vê e muda) */
   alunosDesenham: boolean
   onAlunosDesenham: (ativo: boolean) => void
@@ -48,7 +51,7 @@ interface Props {
  * mora em três menus (Quadro e Compartilhar só para a admin; Mais para todos).
  * A caneta e o apagador não estão aqui: ficam na paleta flutuante (Paleta.tsx).
  */
-export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, alunosDesenham, onAlunosDesenham, telaCheia, telaCheiaSuportada, onTelaCheia, error, adminLinkUrl, studentLinkUrl }: Props) {
+export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, pinyinAlunos, onPinyinAlunos, alunosDesenham, onAlunosDesenham, telaCheia, telaCheiaSuportada, onTelaCheia, error, adminLinkUrl, studentLinkUrl }: Props) {
   const [msg, setMsg] = useState('')
   const { pedir, dialogo } = useConfirm()
   const [hover, setHover] = useState(false)
@@ -80,7 +83,24 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
     if (ok) onClear()
   }
 
-  const pinyinItens: MenuItem[] = MODOS_PINYIN.map((m) => ({ id: m.id, label: m.label, descricao: m.descricao, checked: prefs.pinyin === m.id, onClick: () => onPrefs({ pinyin: m.id }) }))
+  // Professora: escolhe o pinyin da PRÓPRIA tela e, separado, o dos ALUNOS (vale para todos, na hora).
+  // Aluno: vê o que a professora definiu, sem poder mudar.
+  const pinyinItens: MenuItem[] = isAdmin
+    ? [
+        ...MODOS_PINYIN.map((m) => ({ id: 'meu-' + m.id, label: m.label, descricao: m.id === 'sempre' ? 'Na sua tela' : undefined, checked: prefs.pinyin === m.id, onClick: () => onPrefs({ pinyin: m.id }) })),
+        ...MODOS_PINYIN.map((m, i) => ({
+          id: 'alunos-' + m.id,
+          label: 'Alunos: ' + m.label.toLowerCase(),
+          descricao: i === 0 ? 'Vale para todos os alunos' : undefined,
+          checked: pinyinAlunos === m.id,
+          onClick: () => onPinyinAlunos(m.id),
+          separadorAntes: i === 0,
+        })),
+      ]
+    : [
+        { id: 'info', label: 'Definido pela professora', disabled: true },
+        ...MODOS_PINYIN.map((m) => ({ id: m.id, label: m.label, checked: pinyinAlunos === m.id, disabled: true })),
+      ]
   const quadro: MenuItem[] = [
     { id: 'salvar', label: 'Salvar quadro…', descricao: 'Guarda com um nome para reabrir em outra aula', onClick: onSave },
     { id: 'abrir', label: 'Abrir quadro salvo…', descricao: 'Troca o quadro de todos', onClick: onOpenSaved },

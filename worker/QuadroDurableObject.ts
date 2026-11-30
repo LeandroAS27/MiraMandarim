@@ -5,6 +5,7 @@ import palavrasData from '../src/data/palavras.json'
 import { CLOSE_BAD_ID, CLOSE_NO_ROOM, CLOSE_REPLACED, CLOSE_SESSION_EXPIRED, encode, parseClientMessage, type ClientMessage, type ErrorCode, type ServerMessage } from '../src/shared/protocol'
 import { decideRole, handleMessage, sha256Hex, snapshotFor, toPresence, type RoomData } from '../src/shared/room'
 import { AUTOR_ADMIN } from '../src/shared/tracos'
+import { isModoPinyin } from '../src/lib/pinyin'
 import { ExtrasCache } from '../src/shared/extrasCache'
 import { entrarComoAluno, expirou, type SessaoStore } from '../src/shared/sessoes'
 import type { Stroke } from '../src/shared/tracos'
@@ -52,13 +53,14 @@ export class QuadroDurableObject extends DurableObject<Env> {
     super(ctx, env)
     // Ao acordar da hibernação, recarrega o que foi gravado.
     ctx.blockConcurrencyWhile(async () => {
-      const [state, strokes, hash, alunos] = await Promise.all([
+      const [state, strokes, hash, alunos, pinyin] = await Promise.all([
         ctx.storage.get<BoardState>('state'),
         ctx.storage.get<Stroke[]>('strokes'),
         ctx.storage.get<string>('donoHash'),
         ctx.storage.get<boolean>('alunosDesenham'),
+        ctx.storage.get<string>('pinyinAlunos'),
       ])
-      this.data = { state: state ?? {}, strokes: strokes ?? [], alunosDesenham: alunos === true }
+      this.data = { state: state ?? {}, strokes: strokes ?? [], alunosDesenham: alunos === true, pinyinAlunos: isModoPinyin(pinyin) ? pinyin : 'sempre' }
       this.donoHash = hash ?? null
     })
   }
@@ -87,7 +89,7 @@ export class QuadroDurableObject extends DurableObject<Env> {
     }
     await this.ctx.storage.deleteAll()
     this.donoHash = null
-    this.data = { state: {}, strokes: [], alunosDesenham: false }
+    this.data = { state: {}, strokes: [], alunosDesenham: false, pinyinAlunos: 'sempre' }
     this.extras.limpar()
     return true
   }
@@ -131,13 +133,13 @@ export class QuadroDurableObject extends DurableObject<Env> {
       : handleMessage(this.data, msg, att.papel, valida, att.autor)
     if (out.error) return this.sendError(ws, att.clientId, out.error.code, out.error.message)
 
-    this.data = { state: out.state, strokes: out.strokes, alunosDesenham: out.alunosDesenham }
+    this.data = { state: out.state, strokes: out.strokes, alunosDesenham: out.alunosDesenham, pinyinAlunos: out.pinyinAlunos }
     if (out.extras) this.extras.definir(out.extras)
     if (out.persistState) await this.ctx.storage.put('state', out.state)
     // traços: só os finalizados (e apagar/limpar/abrir quadro salvo); a prévia nunca chega aqui
     if (out.persistStrokes) await this.ctx.storage.put('strokes', out.strokes)
     // a chave "alunos desenham" só grava quando a professora a muda
-    if (out.persistConfig) await this.ctx.storage.put('alunosDesenham', out.alunosDesenham)
+    if (out.persistConfig) await this.ctx.storage.put({ alunosDesenham: out.alunosDesenham, pinyinAlunos: out.pinyinAlunos })
     if (out.reply) ws.send(encode(out.reply))
     if (out.broadcast) this.broadcast(out.broadcast, out.toAll ? null : ws)
     for (const m of out.also ?? []) this.broadcast(m, null)

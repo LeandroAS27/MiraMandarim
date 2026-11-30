@@ -2,6 +2,7 @@ import { backoffDelay } from '../lib/backoff'
 import { throttle, type Throttled } from '../lib/throttle'
 import { CLOSE_BAD_ID, CLOSE_NO_ROOM, CLOSE_REPLACED, CLOSE_SESSION_EXPIRED, encode, parseServerMessage, type ClientMessage, type PresenceUser, type ServerMessage } from '../shared/protocol'
 import type { PalavraInput } from '../shared/palavras'
+import type { ModoPinyin } from '../lib/pinyin'
 import { dividirEnvio } from '../lib/tracosEnvio'
 import { MAX_TRACOS, MAX_TRACOS_ALUNO, type Stroke } from '../shared/tracos'
 import type { SavedMeta } from '../shared/professora'
@@ -26,6 +27,8 @@ export interface Meta {
   extras: Palavra[]
   /** A professora liberou o desenho dos alunos? */
   alunosDesenham: boolean
+  /** Como o pinyin aparece para os alunos (a professora escolhe; os alunos seguem). */
+  pinyinAlunos: ModoPinyin
   /** Meu código de autor nos traços ("admin", ou o do aluno); vazio até o snapshot chegar. */
   autor: string
   users: PresenceUser[]
@@ -122,7 +125,7 @@ export class RealtimeBoardStore implements BoardStore {
   constructor(private opts: RealtimeOptions) {
     this.nome = opts.nome
     this.sessao = opts.sessao ?? null
-    this.meta = { status: 'connecting', papel: null, cor: null, clientId: opts.clientId, saved: null, aviso: null, extras: [], alunosDesenham: false, autor: '', users: [], error: null, motivo: null }
+    this.meta = { status: 'connecting', papel: null, cor: null, clientId: opts.clientId, saved: null, aviso: null, extras: [], alunosDesenham: false, pinyinAlunos: 'sempre', autor: '', users: [], error: null, motivo: null }
     const ms = opts.throttleMs ?? 200
     this.sendCursorThrottled = throttle((p) => this.send({ type: 'cursor', clientId: this.opts.clientId, x: p.x, y: p.y }), ms)
     // prévia da caneta: no máximo ~1 envio a cada 200 ms, só em memória no servidor
@@ -243,7 +246,7 @@ export class RealtimeBoardStore implements BoardStore {
         }
         this.setState(m.state)
         this.setDrawing({ strokes: m.strokes, previews: {} })
-        this.setMeta({ status: 'open', papel: m.papel, cor: m.cor, error: null, extras: m.palavras ?? [], alunosDesenham: m.config.alunosDesenham, autor: m.autor })
+        this.setMeta({ status: 'open', papel: m.papel, cor: m.cor, error: null, extras: m.palavras ?? [], alunosDesenham: m.config.alunosDesenham, pinyinAlunos: m.config.pinyinAlunos, autor: m.autor })
         break
       case 'presence': {
         const ids = new Set(m.users.map((u) => u.clientId))
@@ -291,7 +294,7 @@ export class RealtimeBoardStore implements BoardStore {
         break
       }
       case 'config':
-        this.setMeta({ alunosDesenham: m.alunosDesenham })
+        this.setMeta({ alunosDesenham: m.alunosDesenham, pinyinAlunos: m.pinyinAlunos })
         break
       case 'strokes_clear':
         this.setDrawing({ strokes: [], previews: {} })
@@ -496,6 +499,13 @@ export class RealtimeBoardStore implements BoardStore {
     if (this.meta.papel !== 'admin') return
     this.setMeta({ alunosDesenham: ativo })
     this.send({ type: 'set_alunos_desenham', clientId: this.opts.clientId, ativo })
+  }
+
+  /** A professora define o pinyin de todos os alunos (vale na hora para todos). */
+  setPinyinAlunos(modo: ModoPinyin): void {
+    if (this.meta.papel !== 'admin') return
+    this.setMeta({ pinyinAlunos: modo })
+    this.send({ type: 'set_pinyin_alunos', clientId: this.opts.clientId, modo })
   }
 
   /** Apaga todos os desenhos (aqui na hora e para todos). */

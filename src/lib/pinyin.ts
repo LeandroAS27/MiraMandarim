@@ -13,3 +13,9 @@ export const MODOS_PINYIN: { id: ModoPinyin; label: string; descricao: string }[
 ]
 
 export const isModoPinyin = (v: unknown): v is ModoPinyin => v === 'sempre' || v === 'hover' || v === 'oculto'
+
+/**
+ * Modo de pinyin que vale para esta tela: a professora vê o que ela mesma escolheu; os ALUNOS seguem o que a professora
+ * definiu para a sala (eles não mudam isso).
+ */
+export const pinyinEfetivo = (admin: boolean, escolhaLocal: ModoPinyin, daSala: ModoPinyin): ModoPinyin => (admin ? escolhaLocal : daSala)

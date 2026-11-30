@@ -656,4 +656,33 @@ describe('RealtimeBoardStore', () => {
     })
     expect(a.store.getDrawing().strokes.map((x) => x.id)).toEqual(['s-um00001', 's-dois0001'])
   })
+
+  // --- pinyin dos alunos (a professora define) ---------------------------------
+
+  it('o snapshot e o aviso "config" trazem o pinyin dos alunos; os alunos seguem', () => {
+    const a = make()
+    a.sock().open()
+    a.sock().receive(snapshot({ config: { alunosDesenham: false, pinyinAlunos: 'hover' } }))
+    expect(a.store.getMeta().pinyinAlunos).toBe('hover')
+    a.sock().receive({ type: 'config', clientId: 'prof-cliente-1', alunosDesenham: false, pinyinAlunos: 'oculto' })
+    expect(a.store.getMeta().pinyinAlunos).toBe('oculto')
+  })
+
+  it('aluno não muda o pinyin da sala (nada é enviado)', () => {
+    const a = make()
+    a.sock().open()
+    a.sock().receive(snapshot())
+    a.store.setPinyinAlunos('oculto')
+    expect(a.sock().ofType('set_pinyin_alunos')).toHaveLength(0)
+    expect(a.store.getMeta().pinyinAlunos).toBe('sempre')
+  })
+
+  it('a professora muda: vale na hora na tela dela e vai ao servidor', () => {
+    const adm = make('token-da-admin-123456')
+    adm.sock().open()
+    adm.sock().receive(snapshot({ papel: 'admin', cor: '#ffc933', autor: 'admin' }))
+    adm.store.setPinyinAlunos('hover')
+    expect(adm.store.getMeta().pinyinAlunos).toBe('hover')
+    expect(adm.sock().ofType('set_pinyin_alunos')).toMatchObject([{ modo: 'hover' }])
+  })
 })

@@ -1,4 +1,5 @@
 import { CANVAS_H, CANVAS_W } from '../lib/layout'
+import { isModoPinyin, type ModoPinyin } from '../lib/pinyin'
 import type { BoardState, Instance, Palavra, Pos } from '../types'
 import { isHexColor, type Papel } from '../theme/presence'
 import { TOKEN_RE } from './chaves'
@@ -59,6 +60,8 @@ export type ClientMessage =
   | { type: 'strokes_add'; clientId: string; strokes: Stroke[] }
   /** Professora liga ou desliga o desenho dos alunos. */
   | { type: 'set_alunos_desenham'; clientId: string; ativo: boolean }
+  /** Professora define como o pinyin aparece para TODOS os alunos: sempre, só ao passar o mouse, ou escondido. */
+  | { type: 'set_pinyin_alunos'; clientId: string; modo: ModoPinyin }
   | { type: 'cursor'; clientId: string; x: number; y: number }
 
 export interface PresenceUser {
@@ -74,6 +77,12 @@ export interface SessaoInfo {
   expiraEm: number
 }
 
+/** Configurações da sala que a professora controla e que valem para todos. */
+export interface SalaConfig {
+  alunosDesenham: boolean
+  pinyinAlunos: ModoPinyin
+}
+
 export type ErrorCode =
   | 'mensagem_invalida'
   | 'sem_permissao'
@@ -85,7 +94,7 @@ export type ErrorCode =
   | 'nao_encontrado'
 
 export type ServerMessage =
-  | { type: 'snapshot'; clientId: string; papel: Papel; cor: string; state: BoardState; strokes: Stroke[]; config: { alunosDesenham: boolean }; autor: string; sessao?: SessaoInfo; palavras?: Palavra[] }
+  | { type: 'snapshot'; clientId: string; papel: Papel; cor: string; state: BoardState; strokes: Stroke[]; config: SalaConfig; autor: string; sessao?: SessaoInfo; palavras?: Palavra[] }
   /** Lista completa de palavras extras da admin (sempre que mudam). */
   | { type: 'palavras'; clientId: string; items: Palavra[] }
   | { type: 'presence'; clientId: string; users: PresenceUser[] }
@@ -103,7 +112,7 @@ export type ServerMessage =
   | { type: 'stroke_remove'; clientId: string; id: string }
   | { type: 'strokes_clear'; clientId: string }
   | { type: 'strokes_add'; clientId: string; strokes: Stroke[] }
-  | { type: 'config'; clientId: string; alunosDesenham: boolean }
+  | ({ type: 'config'; clientId: string } & SalaConfig)
   | { type: 'cursor'; clientId: string; x: number; y: number }
   | { type: 'leave'; clientId: string }
   | { type: 'error'; clientId: string; code: ErrorCode; message: string }
@@ -237,6 +246,9 @@ export function parseClientMessage(raw: unknown): ParseResult<ClientMessage> {
     case 'set_alunos_desenham':
       if (typeof d.ativo !== 'boolean') return bad('Valor inválido.')
       return { ok: true, msg: { type: 'set_alunos_desenham', clientId, ativo: d.ativo } }
+    case 'set_pinyin_alunos':
+      if (!isModoPinyin(d.modo)) return bad('Modo de pinyin inválido.')
+      return { ok: true, msg: { type: 'set_pinyin_alunos', clientId, modo: d.modo } }
     case 'open':
     case 'deleteSaved':
       if (!isStr(d.id) || !SAVED_ID_RE.test(d.id)) return bad('Id de quadro inválido.')
@@ -270,6 +282,12 @@ function parseStrokes(v: unknown): Stroke[] {
     if (r.ok) out.push(r.stroke)
   }
   return out
+}
+
+/** Configuração da sala vinda do servidor: valor desconhecido cai no padrão (desenho desligado, pinyin sempre visível). */
+function parseConfig(v: unknown): SalaConfig {
+  const o = isObj(v) ? v : {}
+  return { alunosDesenham: o.alunosDesenham === true, pinyinAlunos: isModoPinyin(o.pinyinAlunos) ? o.pinyinAlunos : 'sempre' }
 }
 
 function parseMeta(v: unknown): SavedMeta | null {
@@ -306,7 +324,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
       if (!state || (d.papel !== 'admin' && d.papel !== 'aluno') || !isHexColor(d.cor)) return bad('snapshot inválido.')
       const si = d.sessao
       const sessao: SessaoInfo | undefined = isObj(si) && isNum(si.expiraEm) ? { expiraEm: si.expiraEm, ...(isStr(si.id) ? { id: si.id } : {}) } : undefined
-      return { ok: true, msg: { type: 'snapshot', clientId, papel: d.papel, cor: d.cor, state, strokes: parseStrokes(d.strokes), config: { alunosDesenham: isObj(d.config) && d.config.alunosDesenham === true }, autor: isStr(d.autor) ? d.autor : '', ...(sessao ? { sessao } : {}), palavras: parseExtras(d.palavras) } }
+      return { ok: true, msg: { type: 'snapshot', clientId, papel: d.papel, cor: d.cor, state, strokes: parseStrokes(d.strokes), config: parseConfig(d.config), autor: isStr(d.autor) ? d.autor : '', ...(sessao ? { sessao } : {}), palavras: parseExtras(d.palavras) } }
     }
     case 'presence': {
       if (!Array.isArray(d.users)) return bad('presence inválido.')
@@ -353,7 +371,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
     case 'strokes_add':
       return { ok: true, msg: { type: 'strokes_add', clientId, strokes: parseStrokes(d.strokes) } }
     case 'config':
-      return { ok: true, msg: { type: 'config', clientId, alunosDesenham: d.alunosDesenham === true } }
+      return { ok: true, msg: { type: 'config', clientId, ...parseConfig(d) } }
     case 'savedList': {
       if (!Array.isArray(d.items)) return bad('savedList inválido.')
       return { ok: true, msg: { type: 'savedList', clientId, items: d.items.map(parseMeta).filter((m): m is SavedMeta => m !== null) } }
@@ -381,7 +399,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
 }
 
 /** Tipos que só a admin pode enviar. */
-export const ADMIN_ONLY: ReadonlySet<ClientMessage['type']> = new Set(['save', 'reset', 'listSaved', 'open', 'deleteSaved', 'addPalavra', 'editPalavra', 'removePalavra', 'stroke_preview', 'strokes_clear', 'set_alunos_desenham'])
+export const ADMIN_ONLY: ReadonlySet<ClientMessage['type']> = new Set(['save', 'reset', 'listSaved', 'open', 'deleteSaved', 'addPalavra', 'editPalavra', 'removePalavra', 'stroke_preview', 'strokes_clear', 'set_alunos_desenham', 'set_pinyin_alunos'])
 
 export const canSend = (papel: Papel, type: ClientMessage['type']): boolean => papel === 'admin' || !ADMIN_ONLY.has(type)
 

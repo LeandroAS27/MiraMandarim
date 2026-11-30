@@ -1,6 +1,7 @@
 import type { BoardState, Instance, Palavra, Pos } from '../types'
 import { colorFor, type Papel } from '../theme/presence'
 import { TOKEN_RE } from './chaves'
+import type { ModoPinyin } from '../lib/pinyin'
 import { AUTOR_ADMIN, MAX_TRACOS, MAX_TRACOS_ALUNO, type Stroke } from './tracos'
 import { MAX_INSTANCES, canSend, type ClientMessage, type ErrorCode, type PresenceUser, type ServerMessage, type SessaoInfo } from './protocol'
 
@@ -43,7 +44,7 @@ export const snapshotFor = (papel: Papel, clientId: string, data: RoomData, sess
   cor: colorFor(papel, clientId),
   state: data.state,
   strokes: data.strokes,
-  config: { alunosDesenham: data.alunosDesenham === true },
+  config: { alunosDesenham: data.alunosDesenham === true, pinyinAlunos: data.pinyinAlunos ?? 'sempre' },
   autor,
   ...(sessao ? { sessao } : {}),
   palavras,
@@ -59,6 +60,8 @@ export interface RoomData {
   strokes: Stroke[]
   /** A professora liberou o desenho dos alunos? (desligado por padrão) */
   alunosDesenham?: boolean
+  /** Como o pinyin aparece para os alunos (a professora escolhe; padrão: sempre visível). */
+  pinyinAlunos?: ModoPinyin
 }
 
 export interface Outcome {
@@ -69,6 +72,7 @@ export interface Outcome {
   persistStrokes: boolean
   /** Valor da chave "alunos desenham" depois desta mensagem, e se precisa gravar. */
   alunosDesenham: boolean
+  pinyinAlunos: ModoPinyin
   persistConfig: boolean
   /** Gravar o estado no armazenamento? (só no soltar, no add/remove, no reset e ao abrir um quadro salvo) */
   persistState: boolean
@@ -83,7 +87,7 @@ export interface Outcome {
   extras?: Palavra[]
 }
 
-const noop = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, alunosDesenham: data.alunosDesenham === true, persistConfig: false, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
+const noop = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, alunosDesenham: data.alunosDesenham === true, pinyinAlunos: data.pinyinAlunos ?? 'sempre', persistConfig: false, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
 /**
  * Regras para acrescentar traços. Aluno só desenha se a professora liberou; ninguém passa de MAX_TRACOS traços no quadro;
  * cada aluno envia no máximo MAX_TRACOS_ALUNO. Ids repetidos são recusados.
@@ -112,7 +116,7 @@ const fail = (data: RoomData, code: ErrorCode, message: string): Outcome => ({ .
  */
 export function handleMessage(
   data: RoomData,
-  msg: Extract<ClientMessage, { type: 'cursor' | 'move' | 'move_many' | 'add' | 'remove' | 'reset' | 'stroke_add' | 'stroke_preview' | 'stroke_remove' | 'strokes_clear' | 'strokes_add' | 'set_alunos_desenham' }>,
+  msg: Extract<ClientMessage, { type: 'cursor' | 'move' | 'move_many' | 'add' | 'remove' | 'reset' | 'stroke_add' | 'stroke_preview' | 'stroke_remove' | 'strokes_clear' | 'strokes_add' | 'set_alunos_desenham' | 'set_pinyin_alunos' }>,
   papel: Papel,
   isValidPalavra: (palavraId: string) => boolean,
   /** Quem está enviando, para carimbar o autor dos traços: "admin" ou o código do aluno. Só o servidor decide. */
@@ -199,7 +203,10 @@ export function handleMessage(
       return { ...noop(data), strokes: [], persistStrokes: true, broadcast: { type: 'strokes_clear', clientId } }
 
     case 'set_alunos_desenham':
-      return { ...noop(data), alunosDesenham: msg.ativo, persistConfig: true, broadcast: { type: 'config', clientId, alunosDesenham: msg.ativo }, toAll: true }
+      return { ...noop(data), alunosDesenham: msg.ativo, persistConfig: true, broadcast: { type: 'config', clientId, alunosDesenham: msg.ativo, pinyinAlunos: data.pinyinAlunos ?? 'sempre' }, toAll: true }
+
+    case 'set_pinyin_alunos':
+      return { ...noop(data), pinyinAlunos: msg.modo, persistConfig: true, broadcast: { type: 'config', clientId, alunosDesenham: data.alunosDesenham === true, pinyinAlunos: msg.modo }, toAll: true }
 
     // Prévia ao vivo: só repassa aos outros. Nunca vai para o armazenamento.
     case 'stroke_preview':

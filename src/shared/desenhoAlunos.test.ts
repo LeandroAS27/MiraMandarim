@@ -35,7 +35,7 @@ describe('chave da professora: alunos podem desenhar', () => {
     expect(admin.alunosDesenham).toBe(true)
     expect(admin.persistConfig).toBe(true)
     expect(admin.toAll).toBe(true)
-    expect(admin.broadcast).toEqual({ type: 'config', clientId: CID, alunosDesenham: true })
+    expect(admin.broadcast).toEqual({ type: 'config', clientId: CID, alunosDesenham: true, pinyinAlunos: 'sempre' })
     // desligar não apaga o que já foi enviado
     const desliga = handleMessage(liberada([traco('s-um00001', { autor: ANA })]), { type: 'set_alunos_desenham', clientId: CID, ativo: false }, 'admin', ok)
     expect(desliga.alunosDesenham).toBe(false)
@@ -45,7 +45,7 @@ describe('chave da professora: alunos podem desenhar', () => {
   it('o snapshot leva a chave e o código de autor de quem entrou (nunca o token)', () => {
     const snap = snapshotFor('aluno', 'cliente-novo-1', liberada(), undefined, [], ANA)
     const lido = parseServerMessage(JSON.stringify(snap))
-    expect(lido.ok && lido.msg.type === 'snapshot' && lido.msg.config).toEqual({ alunosDesenham: true })
+    expect(lido.ok && lido.msg.type === 'snapshot' && lido.msg.config).toEqual({ alunosDesenham: true, pinyinAlunos: 'sempre' })
     expect(lido.ok && lido.msg.type === 'snapshot' && lido.msg.autor).toBe(ANA)
     expect(JSON.stringify(snap)).not.toContain('token')
     const adm = snapshotFor('admin', 'cliente-prof-1', sala())

@@ -272,7 +272,7 @@ describe('barra do topo enxuta, com menus', () => {
       prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
       onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
       isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
-      alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
+      pinyinAlunos: 'sempre', onPinyinAlunos: vi.fn(), alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
       error: null, adminLinkUrl: 'https://x/#/quadro/a?token=t', studentLinkUrl: 'https://x/#/quadro/a', ...over,
     }) as unknown as React.ComponentProps<typeof Toolbar>
 
@@ -450,7 +450,7 @@ describe('paleta e barras do desenho dos alunos', () => {
       prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
       onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
       isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
-      alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
+      pinyinAlunos: 'sempre', onPinyinAlunos: vi.fn(), alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
       error: null, adminLinkUrl: null, studentLinkUrl: 'x',
     } as unknown as React.ComponentProps<typeof Toolbar>
     const div = render(<Toolbar {...props} />)
@@ -460,5 +460,49 @@ describe('paleta e barras do desenho dos alunos', () => {
     expect(item.getAttribute('aria-checked')).toBe('false')
     act(() => item.click())
     expect(props.onAlunosDesenham).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('menu Pinyin: a professora define para os alunos, o aluno só vê', () => {
+  const props = (over: Record<string, unknown> = {}) =>
+    ({
+      canClear: true, onClear: vi.fn(), trayOpen: true, legendOpen: false, onToggleLegend: vi.fn(),
+      prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
+      onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
+      isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
+      pinyinAlunos: 'hover', onPinyinAlunos: vi.fn(), alunosDesenham: false, onAlunosDesenham: vi.fn(),
+      telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(), error: null, adminLinkUrl: null, studentLinkUrl: 'x', ...over,
+    }) as unknown as React.ComponentProps<typeof Toolbar>
+
+  it('professora: escolhe o pinyin da própria tela e, separado, o dos alunos', () => {
+    const p = props()
+    const div = render(<Toolbar {...p} />)
+    act(() => porNome(div, /^Pinyin/)?.click())
+    const itens = Array.from(document.querySelectorAll('[role="menu"] [role^="menuitem"]'))
+    expect(itens).toHaveLength(6)
+    const alunosHover = itens.find((b) => /Alunos: só ao passar o mouse/.test(b.textContent ?? '')) as HTMLElement
+    expect(alunosHover.getAttribute('aria-checked')).toBe('true') // o modo atual da sala
+    const alunosEscondido = itens.find((b) => /Alunos: escondido/.test(b.textContent ?? '')) as HTMLElement
+    act(() => alunosEscondido.click())
+    expect(p.onPinyinAlunos).toHaveBeenCalledWith('oculto')
+    expect(p.onPrefs).not.toHaveBeenCalled() // não mexe na escolha da própria tela
+    act(() => porNome(div, /^Pinyin/)?.click())
+    const meuEscondido = Array.from(document.querySelectorAll('[role="menu"] [role^="menuitem"]')).find((b) => /^.?Escondido/.test(b.textContent ?? '')) as HTMLElement
+    act(() => meuEscondido.click())
+    expect(p.onPrefs).toHaveBeenCalledWith({ pinyin: 'oculto' })
+  })
+
+  it('aluno: vê o modo definido pela professora, mas não consegue mudar', () => {
+    const p = props({ isAdmin: false })
+    const div = render(<Toolbar {...p} />)
+    act(() => porNome(div, /^Pinyin/)?.click())
+    const itens = Array.from(document.querySelectorAll('[role="menu"] [role^="menuitem"]')) as HTMLButtonElement[]
+    expect(itens.map((b) => b.disabled)).toEqual([true, true, true, true])
+    expect(document.body.textContent).toMatch(/Definido pela professora/)
+    const atual = itens.find((b) => b.getAttribute('aria-checked') === 'true')
+    expect(atual?.textContent).toMatch(/Só ao passar o mouse/)
+    act(() => itens[2].click())
+    expect(p.onPinyinAlunos).not.toHaveBeenCalled()
+    expect(p.onPrefs).not.toHaveBeenCalled()
   })
 })
