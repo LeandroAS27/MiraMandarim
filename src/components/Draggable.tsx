@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { useDraggable } from '@dnd-kit/core'
+import type { ModoPinyin } from '../lib/pinyin'
 import type { Instance, Palavra } from '../types'
 import { StickyNote } from './StickyNote'
 import styles from './Draggable.module.css'
@@ -7,7 +8,7 @@ import styles from './Draggable.module.css'
 interface Props {
   instance: Instance
   palavra: Palavra
-  showPinyin: boolean
+  pinyin: ModoPinyin
   showTraducao: boolean
   /** Remove esta cópia do quadro (um único passo no histórico). */
   onRemove: (instanceId: string) => void
@@ -27,7 +28,7 @@ interface Props {
  * transform, e o DragOverlay precisa partir do ponto certo.
  * Durante o arraste quem aparece é o DragOverlay; este fica invisível no lugar.
  */
-export const Draggable = memo(function Draggable({ instance, palavra, showPinyin, showTraducao, onRemove, onDuplicate, selected, offset, onClickCard }: Props) {
+export const Draggable = memo(function Draggable({ instance, palavra, pinyin, showTraducao, onRemove, onDuplicate, selected, offset, onClickCard }: Props) {
   const { instanceId, pos } = instance
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: instanceId,
@@ -59,7 +60,7 @@ export const Draggable = memo(function Draggable({ instance, palavra, showPinyin
         transform: offset ? `translate(${offset.x}px, ${offset.y}px)` : undefined,
       }}
     >
-      <StickyNote palavra={palavra} showPinyin={showPinyin} showTraducao={showTraducao} />
+      <StickyNote palavra={palavra} pinyin={pinyin} showTraducao={showTraducao} />
       <button
         type="button"
         className={styles.del}

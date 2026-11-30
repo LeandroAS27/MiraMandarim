@@ -1,6 +1,7 @@
 import { memo, useRef, useState } from 'react'
 import { CLASSES } from '../theme/classes'
 import { seloDe, seloTitulo } from '../lib/palavrasView'
+import type { ModoPinyin } from '../lib/pinyin'
 import type { Palavra } from '../types'
 import styles from './StickyNote.module.css'
 
@@ -10,7 +11,7 @@ const SHOW_MS = 2500
 
 interface Props {
   palavra: Palavra
-  showPinyin: boolean
+  pinyin: ModoPinyin
   showTraducao: boolean
   /**
    * "tray": a tradução cobre o post-it (a barra lateral cortaria um balão).
@@ -23,7 +24,7 @@ interface Props {
  * Visual do cartão. A cor vem da classe gramatical (src/theme/classes.ts).
  * Memoizado: só re-renderiza se as props mudarem (não re-renderiza durante o arraste).
  */
-export const StickyNote = memo(function StickyNote({ palavra, showPinyin, showTraducao, variant = 'board' }: Props) {
+export const StickyNote = memo(function StickyNote({ palavra, pinyin, showTraducao, variant = 'board' }: Props) {
   const [showTr, setShowTr] = useState(false)
   const touch = useRef<{ t: number; x: number; y: number } | null>(null)
   const timer = useRef<number>(0)
@@ -31,7 +32,8 @@ export const StickyNote = memo(function StickyNote({ palavra, showPinyin, showTr
   // Mouse: a tradução aparece no :hover (CSS). Toque: um toque rápido, sem mexer, mostra a tradução
   // por alguns segundos (segurar já começa o arraste).
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'mouse' || !showTraducao) return
+    // o toque rápido revela a tradução e/ou o pinyin (quando ele só aparece no hover)
+    if (e.pointerType === 'mouse' || !(showTraducao || pinyin === 'hover')) return
     touch.current = { t: performance.now(), x: e.clientX, y: e.clientY }
   }
   const onPointerUp = (e: React.PointerEvent) => {
@@ -46,7 +48,7 @@ export const StickyNote = memo(function StickyNote({ palavra, showPinyin, showTr
 
   return (
     <div
-      className={`${styles.note} ${showTr && showTraducao ? styles.show : ''} ${variant === 'tray' ? styles.tray : ''} ${variant === 'overlay' ? styles.overlay : ''}`}
+      className={`${styles.note} ${showTr ? styles.show : ''} ${variant === 'tray' ? styles.tray : ''} ${variant === 'overlay' ? styles.overlay : ''}`}
       style={{ background: CLASSES[palavra.classe].bg }}
       data-classe={palavra.classe}
       onPointerDown={onPointerDown}
@@ -55,7 +57,9 @@ export const StickyNote = memo(function StickyNote({ palavra, showPinyin, showTr
     >
       <span className={styles.hanzi}>{palavra.hanzi}</span>
       <span className={styles.badge} title={seloTitulo(palavra)}>{seloDe(palavra)}</span>
-      {showPinyin && <span className={styles.pinyin}>{palavra.pinyin}</span>}
+      {pinyin !== 'oculto' && (
+        <span className={`${styles.pinyin} ${pinyin === 'hover' ? styles.pinyinHover : ''}`}>{palavra.pinyin}</span>
+      )}
       {showTraducao && <span className={styles.tr}>{palavra.traducao}</span>}
     </div>
   )

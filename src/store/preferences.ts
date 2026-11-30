@@ -2,8 +2,11 @@
  * Preferências do usuário (localStorage). Ficam separadas do estado do quadro:
  * o reset do quadro não mexe nelas.
  */
+import { isModoPinyin, type ModoPinyin } from '../lib/pinyin'
+
 export interface Prefs {
-  showPinyin: boolean
+  /** Pinyin nos cartões: sempre, só ao passar o mouse, ou escondido. */
+  pinyin: ModoPinyin
   showTraducao: boolean
   /** Painel da frase sempre aberto. */
   pinFrase: boolean
@@ -13,7 +16,7 @@ export interface Prefs {
   pinToolbar: boolean
 }
 
-export const DEFAULT_PREFS: Prefs = { showPinyin: true, showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: false }
+export const DEFAULT_PREFS: Prefs = { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: false }
 export const PREFS_KEY = 'miro-mandarim:prefs'
 
 export function loadPrefs(storage: Storage = localStorage): Prefs {
@@ -23,9 +26,13 @@ export function loadPrefs(storage: Storage = localStorage): Prefs {
     if (!raw) return out
     const parsed = JSON.parse(raw) as Record<string, unknown> | null
     for (const k of Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) {
+      if (k === 'pinyin') continue
       const v = parsed?.[k]
-      if (typeof v === 'boolean') out[k] = v
+      if (typeof v === 'boolean') (out as unknown as Record<string, unknown>)[k] = v
     }
+    // pinyin: modo novo; preferência antiga (showPinyin ligado/desligado) vira sempre/oculto
+    if (isModoPinyin(parsed?.pinyin)) out.pinyin = parsed.pinyin
+    else if (typeof parsed?.showPinyin === 'boolean') out.pinyin = parsed.showPinyin ? 'sempre' : 'oculto'
   } catch {
     /* preferências corrompidas: usa o padrão */
   }

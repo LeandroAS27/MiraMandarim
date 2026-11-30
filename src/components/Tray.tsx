@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { useDraggable } from '@dnd-kit/core'
+import type { ModoPinyin } from '../lib/pinyin'
 import type { Palavra } from '../types'
 import { StickyNote } from './StickyNote'
 import styles from './Tray.module.css'
@@ -18,19 +19,19 @@ const HSK_OPTIONS: { value: HskFilter; label: string }[] = [
 
 interface ItemProps {
   palavra: Palavra
-  showPinyin: boolean
+  pinyin: ModoPinyin
   showTraducao: boolean
 }
 
 /** Palavra do banco: arrastar para o quadro cria uma cópia; ela continua aqui. */
-const TrayItem = memo(function TrayItem({ palavra, showPinyin, showTraducao }: ItemProps) {
+const TrayItem = memo(function TrayItem({ palavra, pinyin, showTraducao }: ItemProps) {
   const { setNodeRef, attributes, listeners } = useDraggable({
     id: `bank:${palavra.id}`,
     data: { kind: 'bank', palavraId: palavra.id },
   })
   return (
     <div ref={setNodeRef} {...attributes} {...listeners} style={{ touchAction: 'manipulation' }}>
-      <StickyNote palavra={palavra} variant="tray" showPinyin={showPinyin} showTraducao={showTraducao} />
+      <StickyNote palavra={palavra} variant="tray" pinyin={pinyin} showTraducao={showTraducao} />
     </div>
   )
 })
@@ -44,12 +45,12 @@ interface Props {
   onQuery: (q: string) => void
   hsk: HskFilter
   onHsk: (h: HskFilter) => void
-  showPinyin: boolean
+  pinyin: ModoPinyin
   showTraducao: boolean
 }
 
 /** Banco de palavras: todas as palavras, para puxar quantas cópias quiser. */
-export function Tray({ trayRef, open, items, total, query, onQuery, hsk, onHsk, showPinyin, showTraducao }: Props) {
+export function Tray({ trayRef, open, items, total, query, onQuery, hsk, onHsk, pinyin, showTraducao }: Props) {
   return (
     <aside ref={trayRef} className={`${styles.tray} ${open ? '' : styles.closed}`} aria-label="Banco de palavras">
       <div className={styles.head}>
@@ -75,7 +76,7 @@ export function Tray({ trayRef, open, items, total, query, onQuery, hsk, onHsk, 
       </div>
       <div className={styles.list}>
         {items.map((p) => (
-          <TrayItem key={p.id} palavra={p} showPinyin={showPinyin} showTraducao={showTraducao} />
+          <TrayItem key={p.id} palavra={p} pinyin={pinyin} showTraducao={showTraducao} />
         ))}
         {items.length === 0 && <p className={styles.empty}>Nenhuma palavra encontrada.</p>}
       </div>

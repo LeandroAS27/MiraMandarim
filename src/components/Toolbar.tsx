@@ -3,6 +3,7 @@ import type { PresenceUser } from '../shared/protocol'
 import type { ConnStatus } from '../store/RealtimeBoardStore'
 import type { Prefs } from '../store/preferences'
 import { useConfirm } from '../hooks/useConfirm'
+import { MODOS_PINYIN } from '../lib/pinyin'
 import { Menu, type MenuItem } from './Menu'
 import { PresenceBar } from './PresenceBar'
 import styles from './Toolbar.module.css'
@@ -27,6 +28,10 @@ interface Props {
   onChangeName: () => void
   onNewRoom: () => void
   onLeave: () => void
+  /** Tela cheia (só desta pessoa). */
+  telaCheia: boolean
+  telaCheiaSuportada: boolean
+  onTelaCheia: () => void
   /** Mensagem de erro do servidor (ex.: sem permissão). */
   error: string | null
   /** Link com o token da admin (só existe para ela). */
@@ -40,7 +45,7 @@ interface Props {
  * mora em três menus (Quadro e Compartilhar só para a admin; Mais para todos).
  * A caneta e o apagador não estão aqui: ficam na paleta flutuante (Paleta.tsx).
  */
-export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, error, adminLinkUrl, studentLinkUrl }: Props) {
+export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, telaCheia, telaCheiaSuportada, onTelaCheia, error, adminLinkUrl, studentLinkUrl }: Props) {
   const [msg, setMsg] = useState('')
   const { pedir, dialogo } = useConfirm()
   const [hover, setHover] = useState(false)
@@ -72,6 +77,7 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
     if (ok) onClear()
   }
 
+  const pinyinItens: MenuItem[] = MODOS_PINYIN.map((m) => ({ id: m.id, label: m.label, descricao: m.descricao, checked: prefs.pinyin === m.id, onClick: () => onPrefs({ pinyin: m.id }) }))
   const quadro: MenuItem[] = [
     { id: 'salvar', label: 'Salvar quadro…', descricao: 'Guarda com um nome para reabrir em outra aula', onClick: onSave },
     { id: 'abrir', label: 'Abrir quadro salvo…', descricao: 'Troca o quadro de todos', onClick: onOpenSaved },
@@ -85,6 +91,14 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
       : []),
   ]
   const mais: MenuItem[] = [
+    {
+      id: 'tela',
+      label: 'Tela cheia',
+      checked: telaCheia,
+      disabled: !telaCheiaSuportada,
+      descricao: telaCheiaSuportada ? 'Esc para sair. Esconde o banco de palavras.' : 'Neste aparelho: Compartilhar › Adicionar à Tela de Início',
+      onClick: onTelaCheia,
+    },
     { id: 'legenda', label: 'Legenda das cores', checked: legendOpen, onClick: onToggleLegend },
     { id: 'frase', label: 'Fixar painel da frase', checked: prefs.pinFrase, onClick: () => onPrefs({ pinFrase: !prefs.pinFrase }) },
     ...(isAdmin
@@ -113,9 +127,7 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
         <button className={styles.toggle} onClick={onToggleTray} aria-pressed={trayOpen}>
           Palavras
         </button>
-        <button className={styles.toggle} aria-pressed={prefs.showPinyin} onClick={() => onPrefs({ showPinyin: !prefs.showPinyin })}>
-          Pinyin
-        </button>
+        <Menu rotulo="Pinyin" itens={pinyinItens} onAberto={onMenu} />
         <button className={styles.toggle} aria-pressed={prefs.showTraducao} onClick={() => onPrefs({ showTraducao: !prefs.showTraducao })}>
           Tradução
         </button>

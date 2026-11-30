@@ -127,7 +127,7 @@ A admin escreve na lousa com uma caneta; os **alunos só veem** os desenhos, em 
 
 ## Preferências locais
 
-Mostrar/esconder **pinyin**, **tradução**, **legenda**, **fixar frase** e **fixar a barra de ferramentas** são **individuais**: valem só na tela de quem mudou, ficam no `localStorage` (`miro-mandarim:prefs`) e **nunca** são enviadas pelo WebSocket nem sincronizadas (há teste para isso). O mesmo vale para o zoom.
+O modo do **pinyin** (sempre, só ao passar o mouse ou escondido), mostrar/esconder **tradução**, **legenda**, **fixar frase** e **fixar a barra de ferramentas** são **individuais**: valem só na tela de quem mudou, ficam no `localStorage` (`miro-mandarim:prefs`) e **nunca** são enviadas pelo WebSocket nem sincronizadas (há teste para isso). O mesmo vale para o zoom.
 
 ## Protocolo JSON
 
@@ -295,8 +295,19 @@ Premissas: cada pessoa move o mouse sobre o quadro em 30% do tempo, cursor a no 
 
 ### Pinyin, tradução e cores
 
-- **Pinyin** e **Tradução** (ligados por padrão) mostram ou escondem o texto nos cartões. A tradução aparece ao passar o mouse; **no celular, com um toque rápido**.
+- **Tradução** (ligada por padrão) mostra ou esconde o texto nos cartões. Ela aparece num balão ao passar o mouse; **no celular, com um toque rápido**.
+- **Pinyin** (menu na barra do topo) tem três modos, escolhidos por cada pessoa, só na própria tela:
+  - **Sempre visível** (padrão): o pinyin fica embaixo do caractere.
+  - **Só ao passar o mouse:** o pinyin **aparece dentro do próprio post-it, embaixo do caractere**, com um fade curto (cerca de 0,18 s). O espaço da linha fica reservado, então o cartão não "pula". No celular e no tablet, um **toque rápido** no cartão o revela por alguns segundos (como na tradução). Respeita "reduzir movimento" do sistema (sem animação). Serve para o aluno tentar ler antes de ver o pinyin.
+  - **Escondido:** só o caractere.
+  - Quem tinha o pinyin ligado ou desligado antes continua como estava (vira "sempre" ou "escondido"). Não há controle da professora sobre o pinyin dos alunos: é decisão de cada tela.
 - **Cor por classe gramatical** (`src/theme/classes.ts`). O botão **Legenda** abre e fecha a legenda.
+
+### Tela cheia e "Adicionar à Tela de Início"
+
+- **Mais › Tela cheia** usa a tela cheia do navegador (Esc sai) e **esconde o banco de palavras** para sobrar mais lousa (reabre em "Palavras"). É escolha de cada pessoa, não sincronizada. Funciona em computadores, Android e iPad.
+- **iPhone:** o Safari do iPhone não deixa a página entrar em tela cheia; o item aparece desligado com a dica. A saída é **Compartilhar › Adicionar à Tela de Início**: o site tem um manifesto e ícones (`public/manifest.webmanifest`, `public/icons/`) e abre como um app, sem a barra do navegador (modo "standalone", como um PWA). Não há service worker: o app continua precisando de internet.
+- ⚠️ **Cuidado para a professora:** no iPhone/iPad, o app da Tela de Início guarda os dados **separados do Safari** (nome, sessão de admin). Quem abriu o link de admin no Safari **não fica logado como admin no app da Tela de Início** (e links abertos de outros apps vão para o Safari). Para a professora, o mais seguro é usar o navegador (ou a tela cheia do iPad/computador). Para alunos, o app da Tela de Início funciona bem: basta entrar uma vez pelo link de aluno dentro do app.
 
 ### Barra de ferramentas
 

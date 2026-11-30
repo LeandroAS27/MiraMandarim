@@ -31,6 +31,7 @@ import { DrawingLayer } from './DrawingLayer'
 import { BarraSelecao } from './BarraSelecao'
 import { Paleta } from './Paleta'
 import { useConfirm } from '../hooks/useConfirm'
+import { useTelaCheia } from '../hooks/useTelaCheia'
 import { PalavrasExtras } from './PalavrasExtras'
 import { QuadrosSalvos } from './QuadrosSalvos'
 import { Toolbar } from './Toolbar'
@@ -93,6 +94,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
   modoRef.current = modoAtivo
   const dragFim = useRef(0)
   const { pedir, dialogo: dialogoConfirma } = useConfirm()
+  const tela = useTelaCheia()
   // o que sumiu do quadro (outra pessoa removeu, ou o quadro foi trocado) sai da seleção
   useEffect(() => {
     setSelecao((s) => podar(s, instances))
@@ -526,7 +528,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
           onQuery={setQuery}
           hsk={hsk}
           onHsk={setHsk}
-          showPinyin={prefs.showPinyin}
+          pinyin={prefs.pinyin}
           showTraducao={prefs.showTraducao}
         />
         <Toolbar
@@ -551,6 +553,13 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
           onChangeName={onChangeName}
           onNewRoom={onNewRoom}
           onLeave={onLeave}
+          telaCheia={tela.ativa}
+          telaCheiaSuportada={tela.suportada}
+          onTelaCheia={async () => {
+            const entrando = !tela.ativa
+            await tela.alternar()
+            if (entrando) setTrayOpen(false) // mais lousa: o banco de palavras se esconde (reabre em "Palavras")
+          }}
           error={meta.error}
           adminLinkUrl={isAdmin && token ? adminLink(window.location.origin, boardId, token) : null}
           studentLinkUrl={studentLink(window.location.origin, boardId)}
@@ -575,7 +584,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
                   key={i.instanceId}
                   instance={i}
                   palavra={palavraById[i.palavraId]}
-                  showPinyin={prefs.showPinyin}
+                  pinyin={prefs.pinyin}
                   showTraducao={prefs.showTraducao}
                   onRemove={removeNote}
                   onDuplicate={duplicateNote}
@@ -651,7 +660,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
               <StickyNote
                 palavra={activePalavra}
                 variant="overlay"
-                showPinyin={prefs.showPinyin}
+                pinyin={prefs.pinyin}
                 showTraducao={prefs.showTraducao}
               />
             </div>

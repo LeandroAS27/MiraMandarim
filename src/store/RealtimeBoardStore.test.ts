@@ -339,7 +339,7 @@ describe('RealtimeBoardStore', () => {
     sock().open()
     sock().receive(snapshot())
     const antes = sock().sent.length
-    savePrefs({ ...loadPrefs(), showPinyin: false, showTraducao: false, showLegenda: true, pinFrase: true, pinToolbar: true })
+    savePrefs({ ...loadPrefs(), pinyin: 'oculto', showTraducao: false, showLegenda: true, pinFrase: true, pinToolbar: true })
     expect(sock().sent).toHaveLength(antes)
     expect(loadPrefs().showLegenda).toBe(true)
   })

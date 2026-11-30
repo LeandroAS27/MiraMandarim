@@ -234,7 +234,7 @@ describe('barra do topo enxuta, com menus', () => {
   const props = (over: Record<string, unknown> = {}) =>
     ({
       canClear: true, onClear: vi.fn(), trayOpen: true, legendOpen: false, onToggleLegend: vi.fn(),
-      prefs: { showPinyin: true, showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
+      prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
       onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
       isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
       error: null, adminLinkUrl: 'https://x/#/quadro/a?token=t', studentLinkUrl: 'https://x/#/quadro/a', ...over,
