@@ -13,8 +13,16 @@ interface Props {
   store: RealtimeBoardStore
   modo: Modo
   cor: CorId
-  /** Só a admin desenha e apaga (papel decidido no servidor). */
-  isAdmin: boolean
+  /** Quem pode desenhar: a admin sempre; o aluno só quando a professora libera (o servidor confere de novo). */
+  podeDesenhar: boolean
+  /** Aluno: o traço vai para o rascunho (só local) e só é enviado quando ele confirma. A admin desenha direto. */
+  rascunho: boolean
+  /** Traços do rascunho do aluno (ainda não enviados). */
+  draft: Stroke[]
+  onRascunho: (s: Stroke) => void
+  onApagarRascunho: (id: string) => void
+  /** Meu código de autor: o aluno só apaga os traços dele. */
+  meuAutor: string
   zoom: number
   /** Converte um ponto da tela em coordenadas do quadro (considera scroll e zoom). */
   toCanvas: (clientX: number, clientY: number) => { x: number; y: number }
@@ -55,9 +63,9 @@ const PREVIA_MS = 150
  * transparente captura Pointer Events (mouse, caneta e toque) e desliga a rolagem do navegador sobre o quadro.
  * Alunos só veem os traços.
  */
-export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, isAdmin, zoom, toCanvas }: Props) {
+export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, podeDesenhar, rascunho, draft, onRascunho, onApagarRascunho, meuAutor, zoom, toCanvas }: Props) {
   const drawing = useSyncExternalStore(store.subscribeDrawing, store.getDrawing)
-  const captura = camadaCaptura(modo, isAdmin)
+  const captura = camadaCaptura(modo, podeDesenhar)
   const [atual, setAtual] = useState<number[] | null>(null)
   const ativo = useRef<{ id: number; pts: number[]; ultimaPrevia: number; strokeId: string } | null>(null)
 
@@ -69,7 +77,15 @@ export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, isAdm
 
   const apagar = (x: number, y: number) => {
     // tolerância de ~10 px na tela, convertida para o quadro
-    for (const id of tracosTocados(store.getDrawing().strokes, x, y, Math.max(6, 10 / zoom))) store.removeStroke(id)
+    const tol = Math.max(6, 10 / zoom)
+    if (rascunho) {
+      // aluno: apaga o rascunho e os traços que ELE já enviou (os dos outros não)
+      for (const id of tracosTocados(draft, x, y, tol)) onApagarRascunho(id)
+      const meus = store.getDrawing().strokes.filter((st) => meuAutor !== '' && st.autor === meuAutor)
+      for (const id of tracosTocados(meus, x, y, tol)) store.removeStroke(id)
+      return
+    }
+    for (const id of tracosTocados(store.getDrawing().strokes, x, y, tol)) store.removeStroke(id)
   }
 
   const onDown = (e: React.PointerEvent<SVGRectElement>) => {
@@ -121,7 +137,8 @@ export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, isAdm
     setAtual(a.pts.slice())
     // prévia ao vivo para os alunos (só memória no servidor; o envio é limitado pelo store)
     const agora = performance.now()
-    if (agora - a.ultimaPrevia >= PREVIA_MS) {
+    // prévia ao vivo só da professora; o aluno desenha em rascunho, sem mandar nada pela rede
+    if (!rascunho && agora - a.ultimaPrevia >= PREVIA_MS) {
       a.ultimaPrevia = agora
       store.previewStroke({ id: a.strokeId, cor, w: ESPESSURA_PADRAO, pts: simplificarTraco(a.pts) })
     }
@@ -138,7 +155,11 @@ export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, isAdm
     if (modo === 'caneta' && a.pts.length >= 2) {
       // só ao soltar: o traço completo, já simplificado, vai numa única mensagem
       const pts = simplificarTraco(a.pts)
-      if (pts.length >= 4) store.addStroke({ id: a.strokeId, cor, w: ESPESSURA_PADRAO, pts })
+      if (pts.length >= 4) {
+        const traco = { id: a.strokeId, cor, w: ESPESSURA_PADRAO, pts }
+        if (rascunho) onRascunho(traco)
+        else store.addStroke(traco)
+      }
     }
     descartar(false)
   }
@@ -155,6 +176,9 @@ export const DrawingLayer = memo(function DrawingLayer({ store, modo, cor, isAdm
     >
       {drawing.strokes.map((s) => (
         <StrokeView key={s.id} s={s} />
+      ))}
+      {draft.map((s) => (
+        <StrokeView key={`rascunho-${s.id}`} s={s} preview />
       ))}
       {Object.entries(drawing.previews).map(([cid, s]) => (
         <StrokeView key={`previa-${cid}`} s={s} preview />

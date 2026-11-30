@@ -26,8 +26,9 @@ import { StickyNote } from './StickyNote'
 import { Legend } from './Legend'
 import { arrasteDePostitLigado, modoEfetivo, type Modo } from '../lib/desenho'
 import { alternar, cartoesNoRetangulo, limitarDeslocamento, moverGrupo, podar, retanguloEntre, unir, type Retangulo } from '../lib/selecao'
-import { COR_PADRAO, type CorId } from '../shared/tracos'
+import { COR_PADRAO, MAX_TRACOS_ALUNO, type CorId, type Stroke } from '../shared/tracos'
 import { DrawingLayer } from './DrawingLayer'
+import { BarraRascunho } from './BarraRascunho'
 import { BarraSelecao } from './BarraSelecao'
 import { Paleta } from './Paleta'
 import { useConfirm } from '../hooks/useConfirm'
@@ -81,7 +82,37 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
   // Caneta e apagador (só admin). O modo é só local: nunca vai para o servidor nem para as preferências.
   const [modo, setModo] = useState<Modo>('mover')
   const [corCaneta, setCorCaneta] = useState<CorId>(COR_PADRAO)
-  const modoAtivo: Modo = modoEfetivo(modo, isAdmin)
+  // Desenho: a professora sempre; o aluno só quando ela libera (a chave vem do servidor), e em rascunho
+  const podeDesenharAgora = isAdmin || meta.alunosDesenham
+  const modoAtivo: Modo = modoEfetivo(modo, podeDesenharAgora)
+  const [rascunho, setRascunho] = useState<Stroke[]>([])
+  const [avisoRascunho, setAvisoRascunho] = useState<string | null>(null)
+  const meusEnviados = useSyncExternalStore(store.subscribeDrawing, () => store.meusTracos())
+  // a professora desligou a chave: o rascunho some (o que já foi enviado fica)
+  useEffect(() => {
+    if (!podeDesenharAgora) {
+      setRascunho([])
+      setAvisoRascunho(null)
+    }
+  }, [podeDesenharAgora])
+  const novoNoRascunho = useCallback(
+    (s: Stroke) => {
+      if (meusEnviados + rascunho.length >= MAX_TRACOS_ALUNO) {
+        setAvisoRascunho(`Limite de ${MAX_TRACOS_ALUNO} traços por aluno. Envie ou apague algum.`)
+        return
+      }
+      setAvisoRascunho(null)
+      setRascunho((r) => [...r, s])
+    },
+    [meusEnviados, rascunho.length],
+  )
+  const enviarRascunho = () => {
+    const r = store.addStrokes(rascunho)
+    if (r.ok) {
+      setRascunho([])
+      setAvisoRascunho(null)
+    } else setAvisoRascunho(r.erro)
+  }
   // Seleção em grupo (só local: não vai ao servidor). Arrastar um cartão selecionado move o grupo todo.
   const [selecao, setSelecao] = useState<Set<string>>(() => new Set())
   const [marquee, setMarquee] = useState<Retangulo | null>(null)
@@ -518,7 +549,7 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
         } as React.CSSProperties
       }
     >
-      <DndContext sensors={arrasteDePostitLigado(modoAtivo, isAdmin) ? sensors : sensorsOff} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
+      <DndContext sensors={arrasteDePostitLigado(modoAtivo, podeDesenharAgora) ? sensors : sensorsOff} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
         <Tray
           trayRef={tray}
           open={trayOpen}
@@ -553,6 +584,8 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
           onChangeName={onChangeName}
           onNewRoom={onNewRoom}
           onLeave={onLeave}
+          alunosDesenham={meta.alunosDesenham}
+          onAlunosDesenham={(ativo) => store.setAlunosDesenham(ativo)}
           telaCheia={tela.ativa}
           telaCheiaSuportada={tela.suportada}
           onTelaCheia={async () => {
@@ -594,7 +627,19 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
                 />
               ))}
               {marquee && <div className={styles.marquee} style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
-              <DrawingLayer store={store} modo={modoAtivo} cor={corCaneta} isAdmin={isAdmin} zoom={zoom} toCanvas={toCanvas} />
+              <DrawingLayer
+                store={store}
+                modo={modoAtivo}
+                cor={corCaneta}
+                podeDesenhar={podeDesenharAgora}
+                rascunho={!isAdmin}
+                draft={rascunho}
+                onRascunho={novoNoRascunho}
+                onApagarRascunho={(id) => setRascunho((r) => r.filter((x) => x.id !== id))}
+                meuAutor={meta.autor}
+                zoom={zoom}
+                toCanvas={toCanvas}
+              />
               <Cursors store={store} zoom={zoom} />
             </div>
           </div>
@@ -602,10 +647,25 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
         {selecao.size > 0 && (
           <BarraSelecao quantidade={selecao.size} onDuplicar={duplicarSelecao} onApagar={() => void apagarSelecao()} onSoltar={() => setSelecao(new Set())} />
         )}
+        {!isAdmin && podeDesenharAgora && (rascunho.length > 0 || avisoRascunho) && (
+          <BarraRascunho
+            quantidade={rascunho.length}
+            enviados={meusEnviados}
+            limite={MAX_TRACOS_ALUNO}
+            aviso={avisoRascunho}
+            acima={selecao.size > 0}
+            onEnviar={enviarRascunho}
+            onDescartar={() => {
+              setRascunho([])
+              setAvisoRascunho(null)
+            }}
+          />
+        )}
         {dialogoConfirma}
         {(
           <Paleta
             isAdmin={isAdmin}
+            podeDesenhar={podeDesenharAgora}
             selecionados={selecao.size}
             modo={modoAtivo}
             onModo={setModo}

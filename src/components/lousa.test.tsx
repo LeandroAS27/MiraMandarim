@@ -5,6 +5,7 @@ import { arrasteDePostitLigado, camadaCaptura, podeDesenhar, type Modo } from '.
 import type { Stroke } from '../shared/tracos'
 import type { RealtimeBoardStore } from '../store/RealtimeBoardStore'
 import { DrawingLayer } from './DrawingLayer'
+import { BarraRascunho } from './BarraRascunho'
 import { BarraSelecao } from './BarraSelecao'
 import { Paleta } from './Paleta'
 import { Toolbar } from './Toolbar'
@@ -37,6 +38,7 @@ function fakeStore(strokes: Stroke[] = []) {
     subscribeDrawing: () => () => {},
     addStroke: vi.fn(() => true),
     removeStroke: vi.fn(),
+    meusTracos: vi.fn(() => 0),
     previewStroke: vi.fn(),
     cancelStrokePreview: vi.fn(),
   }
@@ -45,7 +47,40 @@ const asStore = (s: ReturnType<typeof fakeStore>) => s as unknown as RealtimeBoa
 const identidade = (x: number, y: number) => ({ x, y })
 
 const camada = (store: ReturnType<typeof fakeStore>, modo: Modo, isAdmin: boolean, cor: 'preto' | 'verde' = 'preto') => (
-  <DrawingLayer store={asStore(store)} modo={modo} cor={cor} isAdmin={isAdmin} zoom={1} toCanvas={identidade} />
+  <DrawingLayer
+    store={asStore(store)}
+    modo={modo}
+    cor={cor}
+    podeDesenhar={isAdmin}
+    rascunho={false}
+    draft={[]}
+    onRascunho={() => {}}
+    onApagarRascunho={() => {}}
+    meuAutor=""
+    zoom={1}
+    toCanvas={identidade}
+  />
+)
+
+/** Camada do ALUNO com a chave ligada: desenha em rascunho. */
+const camadaAluno = (
+  store: ReturnType<typeof fakeStore>,
+  modo: Modo,
+  extra: { draft?: Stroke[]; onRascunho?: (s: Stroke) => void; onApagarRascunho?: (id: string) => void; meuAutor?: string } = {},
+) => (
+  <DrawingLayer
+    store={asStore(store)}
+    modo={modo}
+    cor="verde"
+    podeDesenhar
+    rascunho
+    draft={extra.draft ?? []}
+    onRascunho={extra.onRascunho ?? (() => {})}
+    onApagarRascunho={extra.onApagarRascunho ?? (() => {})}
+    meuAutor={extra.meuAutor ?? 'a-ana'}
+    zoom={1}
+    toCanvas={identidade}
+  />
 )
 
 /** Evento de ponteiro: o jsdom não tem PointerEvent, então usamos um MouseEvent com os campos de ponteiro. */
@@ -161,7 +196,7 @@ const porNome = (raiz: ParentNode, re: RegExp) =>
 
 describe('paleta flutuante da lousa (estilo Freeform, só ícones)', () => {
   const props = (over: Record<string, unknown> = {}) =>
-    ({ isAdmin: true, selecionados: 0, modo: 'mover', onModo: vi.fn(), cor: 'preto', onCor: vi.fn(), temTracos: true, onApagarTudo: vi.fn(), ...over }) as unknown as React.ComponentProps<typeof Paleta>
+    ({ isAdmin: true, podeDesenhar: true, selecionados: 0, modo: 'mover', onModo: vi.fn(), cor: 'preto', onCor: vi.fn(), temTracos: true, onApagarTudo: vi.fn(), ...over }) as unknown as React.ComponentProps<typeof Paleta>
 
   it('tem Mover, Caneta, Apagador e Apagar todos, todos só com ícone (sem texto visível)', () => {
     const div = render(<Paleta {...props()} />)
@@ -206,7 +241,7 @@ describe('paleta flutuante da lousa (estilo Freeform, só ícones)', () => {
   })
 
   it('o aluno só tem Mover e Selecionar (sem caneta, apagador, cores nem lixeira)', () => {
-    const div = render(<Paleta {...props({ isAdmin: false, modo: 'caneta' })} />)
+    const div = render(<Paleta {...props({ isAdmin: false, podeDesenhar: false, modo: 'caneta' })} />)
     const nomes = botoes(div).map((b) => b.getAttribute('aria-label'))
     expect(nomes).toEqual(['Mover', 'Selecionar'])
     expect(div.querySelectorAll('button[aria-label^="Cor "]')).toHaveLength(0)
@@ -237,6 +272,7 @@ describe('barra do topo enxuta, com menus', () => {
       prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
       onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
       isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
+      alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
       error: null, adminLinkUrl: 'https://x/#/quadro/a?token=t', studentLinkUrl: 'https://x/#/quadro/a', ...over,
     }) as unknown as React.ComponentProps<typeof Toolbar>
 
@@ -331,5 +367,98 @@ describe('barra dos cartões selecionados', () => {
   it('usa o singular com um cartão', () => {
     const div = render(<BarraSelecao quantidade={1} onDuplicar={vi.fn()} onApagar={vi.fn()} onSoltar={vi.fn()} />)
     expect(div.textContent).toMatch(/1 selecionado(?!s)/)
+  })
+})
+
+describe('desenho dos alunos: rascunho e envio', () => {
+  it('aluno com a chave ligada: o traço vai para o RASCUNHO e nada é enviado nem desenhado direto', () => {
+    const store = fakeStore()
+    const rascunhos: Stroke[] = []
+    const div = render(camadaAluno(store, 'caneta', { onRascunho: (s) => rascunhos.push(s) }))
+    const rect = div.querySelector('rect') as Element
+    ponteiro(rect, 'pointerdown', 100, 100)
+    ponteiro(rect, 'pointermove', 150, 150)
+    ponteiro(rect, 'pointermove', 200, 200)
+    ponteiro(rect, 'pointerup', 200, 200)
+    expect(rascunhos).toHaveLength(1)
+    expect(rascunhos[0]).toMatchObject({ cor: 'verde', w: 4, pts: [100, 100, 200, 200] })
+    expect(store.addStroke).not.toHaveBeenCalled()
+    expect(store.previewStroke).not.toHaveBeenCalled() // aluno não manda prévia ao vivo
+  })
+
+  it('o rascunho aparece (mais claro) só na tela do aluno', () => {
+    const rascunhoTraco: Stroke = { id: 's-rascun01', cor: 'verde', w: 4, pts: [0, 0, 50, 50] }
+    const div = render(camadaAluno(fakeStore(), 'mover', { draft: [rascunhoTraco] }))
+    const linhas = Array.from(div.querySelectorAll('polyline'))
+    expect(linhas).toHaveLength(1)
+    expect(linhas[0].getAttribute('opacity')).toBe('0.7')
+  })
+
+  it('apagador do aluno apaga o rascunho e os traços DELE já enviados, não os dos outros', () => {
+    const meu: Stroke = { id: 's-meu00001', cor: 'azul', w: 4, pts: [0, 0, 100, 0], autor: 'a-ana' }
+    const deOutro: Stroke = { id: 's-outro001', cor: 'azul', w: 4, pts: [0, 300, 100, 300], autor: 'a-bia' }
+    const daProfessora: Stroke = { id: 's-prof0001', cor: 'azul', w: 4, pts: [0, 600, 100, 600], autor: 'admin' }
+    const rascunhoTraco: Stroke = { id: 's-rascun01', cor: 'verde', w: 4, pts: [300, 0, 400, 0] }
+    const apagados: string[] = []
+    const store = fakeStore([meu, deOutro, daProfessora])
+    const div = render(camadaAluno(store, 'apagador', { draft: [rascunhoTraco], onApagarRascunho: (id) => apagados.push(id) }))
+    const rect = div.querySelector('rect') as Element
+    ponteiro(rect, 'pointerdown', 50, 300) // em cima do traço de outro aluno
+    ponteiro(rect, 'pointermove', 50, 600) // em cima do da professora
+    expect(store.removeStroke).not.toHaveBeenCalled()
+    ponteiro(rect, 'pointermove', 50, 0) // no próprio traço enviado
+    expect(store.removeStroke).toHaveBeenCalledWith('s-meu00001')
+    ponteiro(rect, 'pointermove', 350, 0) // no rascunho
+    expect(apagados).toEqual(['s-rascun01'])
+  })
+
+  it('aluno sem a chave: a camada não captura o ponteiro', () => {
+    const div = render(
+      <DrawingLayer store={asStore(fakeStore())} modo="caneta" cor="preto" podeDesenhar={false} rascunho draft={[]} onRascunho={() => {}} onApagarRascunho={() => {}} meuAutor="a-ana" zoom={1} toCanvas={identidade} />,
+    )
+    expect(div.querySelector('rect')).toBeNull()
+  })
+})
+
+describe('paleta e barras do desenho dos alunos', () => {
+  it('aluno liberado vê caneta e apagador, mas NÃO a lixeira de apagar todos', () => {
+    const div = render(<Paleta {...({ isAdmin: false, podeDesenhar: true, selecionados: 0, modo: 'mover', onModo: vi.fn(), cor: 'preto', onCor: vi.fn(), temTracos: true, onApagarTudo: vi.fn() } as unknown as React.ComponentProps<typeof Paleta>)} />)
+    const nomes = Array.from(div.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'))
+    expect(nomes).toEqual(['Mover', 'Selecionar', 'Caneta', 'Apagador'])
+  })
+
+  it('a barra do rascunho mostra a contagem e o limite, envia e descarta', () => {
+    const f = { onEnviar: vi.fn(), onDescartar: vi.fn() }
+    const div = render(<BarraRascunho quantidade={4} enviados={12} limite={100} aviso={null} acima={false} {...f} />)
+    expect(div.textContent).toMatch(/Rascunho: 4 traços/)
+    expect(div.textContent).toMatch(/enviados 12\/100/)
+    act(() => porNome(div, /^Enviar/)?.click())
+    act(() => porNome(div, /^Descartar/)?.click())
+    expect(f.onEnviar).toHaveBeenCalledTimes(1)
+    expect(f.onDescartar).toHaveBeenCalledTimes(1)
+  })
+
+  it('rascunho vazio: Enviar fica desligado; o aviso de limite aparece', () => {
+    const div = render(<BarraRascunho quantidade={0} enviados={100} limite={100} aviso="Limite de 100 traços por aluno." acima={false} onEnviar={vi.fn()} onDescartar={vi.fn()} />)
+    expect((porNome(div, /^Enviar/) as HTMLButtonElement).disabled).toBe(true)
+    expect(div.textContent).toMatch(/Limite de 100 traços/)
+  })
+
+  it('menu Quadro: a chave "Alunos podem desenhar" marca o estado e liga/desliga', () => {
+    const props = {
+      canClear: true, onClear: vi.fn(), trayOpen: true, legendOpen: false, onToggleLegend: vi.fn(),
+      prefs: { pinyin: 'sempre', showTraducao: true, pinFrase: false, showLegenda: false, pinToolbar: true },
+      onPrefs: vi.fn(), onToggleTray: vi.fn(), onSave: vi.fn(), onOpenSaved: vi.fn(), onPalavras: vi.fn(),
+      isAdmin: true, status: 'open', users: [], myClientId: 'c1', onChangeName: vi.fn(), onNewRoom: vi.fn(), onLeave: vi.fn(),
+      alunosDesenham: false, onAlunosDesenham: vi.fn(), telaCheia: false, telaCheiaSuportada: true, onTelaCheia: vi.fn(),
+      error: null, adminLinkUrl: null, studentLinkUrl: 'x',
+    } as unknown as React.ComponentProps<typeof Toolbar>
+    const div = render(<Toolbar {...props} />)
+    act(() => porNome(div, /^Quadro/)?.click())
+    const item = porNome(document.body, /Alunos podem desenhar/) as HTMLElement
+    expect(item.getAttribute('role')).toBe('menuitemcheckbox')
+    expect(item.getAttribute('aria-checked')).toBe('false')
+    act(() => item.click())
+    expect(props.onAlunosDesenham).toHaveBeenCalledWith(true)
   })
 })

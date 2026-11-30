@@ -7,8 +7,10 @@ import { IconeApagador, IconeCaneta, IconeLixeira, IconeMover, IconeSelecionar }
 import styles from './Paleta.module.css'
 
 interface Props {
-  /** Só a admin tem caneta, apagador e lixeira; todos têm Mover e Selecionar. */
+  /** Só a admin apaga todos os desenhos (lixeira). */
   isAdmin: boolean
+  /** Caneta, apagador e cores: a admin sempre; os alunos só quando a professora libera. */
+  podeDesenhar: boolean
   /** Quantos cartões estão selecionados (aparece no botão Selecionar). */
   selecionados: number
   modo: Modo
@@ -23,7 +25,7 @@ interface Props {
  * Paleta de ferramentas da lousa, flutuante embaixo (estilo Freeform): só ícones, sem texto.
  * Todos têm Mover e Selecionar; caneta, apagador e lixeira são só da admin. Tocar na caneta já ativa abre as cinco cores.
  */
-export function Paleta({ isAdmin, selecionados, modo, onModo, cor, onCor, temTracos, onApagarTudo }: Props) {
+export function Paleta({ isAdmin, podeDesenhar, selecionados, modo, onModo, cor, onCor, temTracos, onApagarTudo }: Props) {
   const [coresAbertas, setCoresAbertas] = useState(false)
   const { pedir, dialogo } = useConfirm()
   const raiz = useRef<HTMLDivElement>(null)
@@ -56,7 +58,7 @@ export function Paleta({ isAdmin, selecionados, modo, onModo, cor, onCor, temTra
 
   return (
     <div ref={raiz} className={styles.paleta} role="toolbar" aria-label="Ferramentas da lousa">
-      {isAdmin && coresAbertas && (
+      {podeDesenhar && coresAbertas && (
         <div className={styles.cores} role="group" aria-label="Cor da caneta">
           {COR_IDS.map((id) => (
             <button
@@ -90,7 +92,7 @@ export function Paleta({ isAdmin, selecionados, modo, onModo, cor, onCor, temTra
         <IconeSelecionar />
         {selecionados > 0 && <span className={styles.contagem}>{selecionados}</span>}
       </button>
-      {isAdmin && (
+      {podeDesenhar && (
         <>
       <button
         type="button"
@@ -98,7 +100,7 @@ export function Paleta({ isAdmin, selecionados, modo, onModo, cor, onCor, temTra
         aria-pressed={modo === 'caneta'}
         aria-expanded={modo === 'caneta' ? coresAbertas : undefined}
         aria-label="Caneta"
-        title={modo === 'caneta' ? 'Caneta: toque de novo para escolher a cor' : 'Caneta (só você escreve)'}
+        title={modo === 'caneta' ? 'Caneta: toque de novo para escolher a cor' : isAdmin ? 'Caneta' : 'Caneta (vai para o rascunho; depois você envia)'}
         onClick={() => escolher('caneta')}
       >
         <IconeCaneta />
@@ -107,7 +109,11 @@ export function Paleta({ isAdmin, selecionados, modo, onModo, cor, onCor, temTra
       <button type="button" className={styles.ferr} aria-pressed={modo === 'apagador'} aria-label="Apagador" title="Apagador: tocar um traço apaga ele inteiro" onClick={() => escolher('apagador')}>
         <IconeApagador />
       </button>
+        </>
+      )}
 
+      {isAdmin && (
+        <>
       <span className={styles.sep} aria-hidden="true" />
 
       <button

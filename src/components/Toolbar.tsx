@@ -28,6 +28,9 @@ interface Props {
   onChangeName: () => void
   onNewRoom: () => void
   onLeave: () => void
+  /** A professora liberou o desenho dos alunos? (só a admin vê e muda) */
+  alunosDesenham: boolean
+  onAlunosDesenham: (ativo: boolean) => void
   /** Tela cheia (só desta pessoa). */
   telaCheia: boolean
   telaCheiaSuportada: boolean
@@ -45,7 +48,7 @@ interface Props {
  * mora em três menus (Quadro e Compartilhar só para a admin; Mais para todos).
  * A caneta e o apagador não estão aqui: ficam na paleta flutuante (Paleta.tsx).
  */
-export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, telaCheia, telaCheiaSuportada, onTelaCheia, error, adminLinkUrl, studentLinkUrl }: Props) {
+export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegend, prefs, onPrefs, onToggleTray, onSave, onOpenSaved, onPalavras, isAdmin, status, users, myClientId, onChangeName, onNewRoom, onLeave, alunosDesenham, onAlunosDesenham, telaCheia, telaCheiaSuportada, onTelaCheia, error, adminLinkUrl, studentLinkUrl }: Props) {
   const [msg, setMsg] = useState('')
   const { pedir, dialogo } = useConfirm()
   const [hover, setHover] = useState(false)
@@ -81,7 +84,8 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
   const quadro: MenuItem[] = [
     { id: 'salvar', label: 'Salvar quadro…', descricao: 'Guarda com um nome para reabrir em outra aula', onClick: onSave },
     { id: 'abrir', label: 'Abrir quadro salvo…', descricao: 'Troca o quadro de todos', onClick: onOpenSaved },
-    { id: 'palavra', label: 'Adicionar palavra…', descricao: 'Vale para todas as suas salas', onClick: onPalavras, separadorAntes: true },
+    { id: 'alunos', label: 'Alunos podem desenhar', checked: alunosDesenham, descricao: alunosDesenham ? 'Ligado: eles desenham em rascunho e enviam' : 'Desligado: só você desenha', onClick: () => onAlunosDesenham(!alunosDesenham), separadorAntes: true },
+    { id: 'palavra', label: 'Adicionar palavra…', descricao: 'Vale para todas as suas salas', onClick: onPalavras },
     { id: 'limpar', label: 'Limpar quadro', descricao: 'Esvazia cartões e desenhos, para todos', onClick: limpar, disabled: !canClear, perigo: true, separadorAntes: true },
   ]
   const compartilhar: MenuItem[] = [
