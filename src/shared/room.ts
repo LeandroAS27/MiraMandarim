@@ -1,7 +1,7 @@
 import type { BoardState, Instance, Palavra, Pos } from '../types'
 import { colorFor, type Papel } from '../theme/presence'
 import { TOKEN_RE } from './chaves'
-import { MAX_TRACOS, type Stroke } from './tracos'
+import { AUTOR_ADMIN, MAX_TRACOS, MAX_TRACOS_ALUNO, type Stroke } from './tracos'
 import { MAX_INSTANCES, canSend, type ClientMessage, type ErrorCode, type PresenceUser, type ServerMessage, type SessaoInfo } from './protocol'
 
 /**
@@ -36,13 +36,15 @@ export async function decideRole(token: string | null | undefined, donoHash: str
 export const styleOf = (papel: Papel, clientId: string): { cor: string } => ({ cor: colorFor(papel, clientId) })
 
 /** O que o servidor manda a quem acabou de entrar. Não leva token nem nada de outra pessoa. */
-export const snapshotFor = (papel: Papel, clientId: string, data: RoomData, sessao?: SessaoInfo, palavras: Palavra[] = []): ServerMessage => ({
+export const snapshotFor = (papel: Papel, clientId: string, data: RoomData, sessao?: SessaoInfo, palavras: Palavra[] = [], autor: string = papel === 'admin' ? AUTOR_ADMIN : ''): ServerMessage => ({
   type: 'snapshot',
   clientId,
   papel,
   cor: colorFor(papel, clientId),
   state: data.state,
   strokes: data.strokes,
+  config: { alunosDesenham: data.alunosDesenham === true },
+  autor,
   ...(sessao ? { sessao } : {}),
   palavras,
 })
@@ -55,6 +57,8 @@ export interface RoomData {
   state: BoardState
   /** Traços da caneta (em ordem: o último fica por cima). */
   strokes: Stroke[]
+  /** A professora liberou o desenho dos alunos? (desligado por padrão) */
+  alunosDesenham?: boolean
 }
 
 export interface Outcome {
@@ -63,6 +67,9 @@ export interface Outcome {
   strokes: Stroke[]
   /** Gravar os traços? (só traço finalizado, apagar um, apagar todos, limpar e abrir quadro salvo; nunca a prévia) */
   persistStrokes: boolean
+  /** Valor da chave "alunos desenham" depois desta mensagem, e se precisa gravar. */
+  alunosDesenham: boolean
+  persistConfig: boolean
   /** Gravar o estado no armazenamento? (só no soltar, no add/remove, no reset e ao abrir um quadro salvo) */
   persistState: boolean
   /** Mensagem para os outros (ou para todos, se `toAll`). */
@@ -76,7 +83,26 @@ export interface Outcome {
   extras?: Palavra[]
 }
 
-const noop = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
+const noop = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, alunosDesenham: data.alunosDesenham === true, persistConfig: false, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
+/**
+ * Regras para acrescentar traços. Aluno só desenha se a professora liberou; ninguém passa de MAX_TRACOS traços no quadro;
+ * cada aluno envia no máximo MAX_TRACOS_ALUNO. Ids repetidos são recusados.
+ */
+function checarDesenho(data: RoomData, papel: Papel, autor: string, novos: Stroke[]): { code: ErrorCode; message: string } | null {
+  if (papel !== 'admin' && data.alunosDesenham !== true) return { code: 'sem_permissao', message: 'A professora ainda não liberou o desenho para os alunos.' }
+  const existentes = new Set(data.strokes.map((st) => st.id))
+  for (const n of novos) {
+    if (existentes.has(n.id)) return { code: 'mensagem_invalida', message: 'Já existe um traço com esse id.' }
+    existentes.add(n.id)
+  }
+  if (data.strokes.length + novos.length > MAX_TRACOS) return { code: 'limite', message: `O quadro aceita até ${MAX_TRACOS} traços. Apague algum para continuar.` }
+  if (papel !== 'admin') {
+    const meus = data.strokes.filter((st) => st.autor === autor).length
+    if (meus + novos.length > MAX_TRACOS_ALUNO) return { code: 'limite', message: `Cada aluno pode enviar até ${MAX_TRACOS_ALUNO} traços (você já enviou ${meus}).` }
+  }
+  return null
+}
+
 const fail = (data: RoomData, code: ErrorCode, message: string): Outcome => ({ ...noop(data), error: { code, message } })
 
 /**
@@ -86,9 +112,11 @@ const fail = (data: RoomData, code: ErrorCode, message: string): Outcome => ({ .
  */
 export function handleMessage(
   data: RoomData,
-  msg: Extract<ClientMessage, { type: 'cursor' | 'move' | 'move_many' | 'add' | 'remove' | 'reset' | 'stroke_add' | 'stroke_preview' | 'stroke_remove' | 'strokes_clear' }>,
+  msg: Extract<ClientMessage, { type: 'cursor' | 'move' | 'move_many' | 'add' | 'remove' | 'reset' | 'stroke_add' | 'stroke_preview' | 'stroke_remove' | 'strokes_clear' | 'strokes_add' | 'set_alunos_desenham' }>,
   papel: Papel,
   isValidPalavra: (palavraId: string) => boolean,
+  /** Quem está enviando, para carimbar o autor dos traços: "admin" ou o código do aluno. Só o servidor decide. */
+  autor: string = AUTOR_ADMIN,
 ): Outcome {
   if (!canSend(papel, msg.type)) return fail(data, 'sem_permissao', 'Só a admin pode fazer isso.')
   const { clientId } = msg
@@ -145,20 +173,33 @@ export function handleMessage(
       // Limpar quadro: esvazia os cartões E os desenhos
       return { ...noop(data), state: {}, strokes: [], persistState: true, persistStrokes: true, broadcast: { type: 'reset', clientId, to: 'empty', state: {}, strokes: [] }, toAll: true }
 
-    case 'stroke_add': {
-      if (data.strokes.some((s) => s.id === msg.stroke.id)) return fail(data, 'mensagem_invalida', 'Já existe um traço com esse id.')
-      if (data.strokes.length >= MAX_TRACOS) return fail(data, 'limite', `O quadro aceita até ${MAX_TRACOS} traços. Apague algum para continuar.`)
-      return { ...noop(data), strokes: [...data.strokes, msg.stroke], persistStrokes: true, broadcast: { type: 'stroke_add', clientId, stroke: msg.stroke } }
+    case 'stroke_add':
+    case 'strokes_add': {
+      const novos = (msg.type === 'stroke_add' ? [msg.stroke] : msg.strokes).map((st) => ({ ...st, autor })) // o autor é carimbado aqui, nunca vem do cliente
+      const erro = checarDesenho(data, papel, autor, novos)
+      if (erro) return fail(data, erro.code, erro.message)
+      return {
+        ...noop(data),
+        strokes: [...data.strokes, ...novos],
+        persistStrokes: true,
+        broadcast: msg.type === 'stroke_add' ? { type: 'stroke_add', clientId, stroke: novos[0] } : { type: 'strokes_add', clientId, strokes: novos },
+      }
     }
 
     case 'stroke_remove': {
-      if (!data.strokes.some((s) => s.id === msg.id)) return noop(data)
-      return { ...noop(data), strokes: data.strokes.filter((s) => s.id !== msg.id), persistStrokes: true, broadcast: { type: 'stroke_remove', clientId, id: msg.id } }
+      const alvo = data.strokes.find((st) => st.id === msg.id)
+      if (!alvo) return noop(data)
+      // aluno só apaga o que ele mesmo enviou; a admin apaga qualquer traço
+      if (papel !== 'admin' && alvo.autor !== autor) return fail(data, 'sem_permissao', 'Você só pode apagar os seus próprios traços.')
+      return { ...noop(data), strokes: data.strokes.filter((st) => st.id !== msg.id), persistStrokes: true, broadcast: { type: 'stroke_remove', clientId, id: msg.id } }
     }
 
     case 'strokes_clear':
       if (data.strokes.length === 0) return noop(data)
       return { ...noop(data), strokes: [], persistStrokes: true, broadcast: { type: 'strokes_clear', clientId } }
+
+    case 'set_alunos_desenham':
+      return { ...noop(data), alunosDesenham: msg.ativo, persistConfig: true, broadcast: { type: 'config', clientId, alunosDesenham: msg.ativo }, toAll: true }
 
     // Prévia ao vivo: só repassa aos outros. Nunca vai para o armazenamento.
     case 'stroke_preview':

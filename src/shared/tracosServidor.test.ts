@@ -29,21 +29,22 @@ describe('permissão: só a admin desenha e apaga', () => {
     }
   })
 
-  it('canSend: as quatro mensagens são só da admin', () => {
-    for (const m of msgs()) {
-      expect(canSend('aluno', m.type), m.type).toBe(false)
-      expect(canSend('admin', m.type), m.type).toBe(true)
+  it('canSend: prévia, apagar todos e a chave dos alunos são só da admin (add e remove dependem da chave e do autor, no servidor)', () => {
+    for (const t of ['stroke_preview', 'strokes_clear', 'set_alunos_desenham'] as const) {
+      expect(canSend('aluno', t), t).toBe(false)
+      expect(canSend('admin', t), t).toBe(true)
     }
+    for (const t of ['stroke_add', 'strokes_add', 'stroke_remove'] as const) expect(canSend('aluno', t), t).toBe(true)
   })
 })
 
 describe('traços no servidor', () => {
   it('stroke_add: guarda, manda aos outros e grava', () => {
     const out = handleMessage(sala(), { type: 'stroke_add', clientId: CID, stroke: traco('s-um00001') }, 'admin', ok)
-    expect(out.strokes).toEqual([traco('s-um00001')])
+    expect(out.strokes).toEqual([{ ...traco('s-um00001'), autor: 'admin' }])
     expect(out.persistStrokes).toBe(true)
     expect(out.toAll).toBe(false) // quem desenhou já tem o traço
-    expect(out.broadcast).toEqual({ type: 'stroke_add', clientId: CID, stroke: traco('s-um00001') })
+    expect(out.broadcast).toEqual({ type: 'stroke_add', clientId: CID, stroke: { ...traco('s-um00001'), autor: 'admin' } })
   })
 
   it('um traço da admin chega a outro cliente (por mensagem e pelo snapshot)', () => {
@@ -54,7 +55,7 @@ describe('traços no servidor', () => {
     // quem entra depois: recebe no snapshot
     const snap = snapshotFor('aluno', 'cliente-novo-1', { state: {}, strokes: out.strokes })
     const lido = parseServerMessage(JSON.stringify(snap))
-    expect(lido.ok && lido.msg.type === 'snapshot' && lido.msg.strokes).toEqual([traco('s-um00001')])
+    expect(lido.ok && lido.msg.type === 'snapshot' && lido.msg.strokes).toEqual([{ ...traco('s-um00001'), autor: 'admin' }])
   })
 
   it('stroke_remove tira só aquele traço, para todos; um que não existe não faz nada', () => {

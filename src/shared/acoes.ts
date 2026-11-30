@@ -24,7 +24,7 @@ export interface Professora {
 
 export type MsgAdmin = Extract<ClientMessage, { type: 'save' | 'listSaved' | 'open' | 'deleteSaved' | 'addPalavra' | 'editPalavra' | 'removePalavra' }>
 
-const base = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
+const base = (data: RoomData): Outcome => ({ state: data.state, strokes: data.strokes, alunosDesenham: data.alunosDesenham === true, persistConfig: false, persistStrokes: false, persistState: false, broadcast: null, toAll: false })
 const falha = (data: RoomData, code: ErrorCode, message: string): Outcome => ({ ...base(data), error: { code, message } })
 
 /**

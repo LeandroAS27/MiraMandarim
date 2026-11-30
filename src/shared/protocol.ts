@@ -4,7 +4,7 @@ import { isHexColor, type Papel } from '../theme/presence'
 import { TOKEN_RE } from './chaves'
 import { EXTRA_ID_RE, comoPalavra, isClasse, validarPalavra, type PalavraInput } from './palavras'
 import type { SavedMeta } from './professora'
-import { STROKE_ID_RE, parseStroke, type Stroke } from './tracos'
+import { MAX_TRACOS_ALUNO, STROKE_ID_RE, parseStroke, parseStrokeDoServidor, type Stroke } from './tracos'
 import { validateNome } from './nome'
 
 /**
@@ -55,6 +55,10 @@ export type ClientMessage =
   | { type: 'stroke_preview'; clientId: string; stroke: Stroke }
   | { type: 'stroke_remove'; clientId: string; id: string }
   | { type: 'strokes_clear'; clientId: string }
+  /** Aluno (quando a professora libera): manda o rascunho confirmado, vários traços numa mensagem só. */
+  | { type: 'strokes_add'; clientId: string; strokes: Stroke[] }
+  /** Professora liga ou desliga o desenho dos alunos. */
+  | { type: 'set_alunos_desenham'; clientId: string; ativo: boolean }
   | { type: 'cursor'; clientId: string; x: number; y: number }
 
 export interface PresenceUser {
@@ -81,7 +85,7 @@ export type ErrorCode =
   | 'nao_encontrado'
 
 export type ServerMessage =
-  | { type: 'snapshot'; clientId: string; papel: Papel; cor: string; state: BoardState; strokes: Stroke[]; sessao?: SessaoInfo; palavras?: Palavra[] }
+  | { type: 'snapshot'; clientId: string; papel: Papel; cor: string; state: BoardState; strokes: Stroke[]; config: { alunosDesenham: boolean }; autor: string; sessao?: SessaoInfo; palavras?: Palavra[] }
   /** Lista completa de palavras extras da admin (sempre que mudam). */
   | { type: 'palavras'; clientId: string; items: Palavra[] }
   | { type: 'presence'; clientId: string; users: PresenceUser[] }
@@ -98,6 +102,8 @@ export type ServerMessage =
   | { type: 'stroke_preview'; clientId: string; stroke: Stroke }
   | { type: 'stroke_remove'; clientId: string; id: string }
   | { type: 'strokes_clear'; clientId: string }
+  | { type: 'strokes_add'; clientId: string; strokes: Stroke[] }
+  | { type: 'config'; clientId: string; alunosDesenham: boolean }
   | { type: 'cursor'; clientId: string; x: number; y: number }
   | { type: 'leave'; clientId: string }
   | { type: 'error'; clientId: string; code: ErrorCode; message: string }
@@ -217,6 +223,20 @@ export function parseClientMessage(raw: unknown): ParseResult<ClientMessage> {
       return { ok: true, msg: { type: 'stroke_remove', clientId, id: d.id } }
     case 'strokes_clear':
       return { ok: true, msg: { type: 'strokes_clear', clientId } }
+    case 'strokes_add': {
+      if (!Array.isArray(d.strokes) || d.strokes.length === 0 || d.strokes.length > MAX_TRACOS_ALUNO) return bad('Lista de traços inválida.')
+      const strokes: Stroke[] = []
+      for (const v of d.strokes) {
+        const r = parseStroke(v)
+        if (!r.ok) return bad(r.erro)
+        strokes.push(r.stroke)
+      }
+      if (new Set(strokes.map((x) => x.id)).size !== strokes.length) return bad('Ids de traço repetidos.')
+      return { ok: true, msg: { type: 'strokes_add', clientId, strokes } }
+    }
+    case 'set_alunos_desenham':
+      if (typeof d.ativo !== 'boolean') return bad('Valor inválido.')
+      return { ok: true, msg: { type: 'set_alunos_desenham', clientId, ativo: d.ativo } }
     case 'open':
     case 'deleteSaved':
       if (!isStr(d.id) || !SAVED_ID_RE.test(d.id)) return bad('Id de quadro inválido.')
@@ -246,7 +266,7 @@ function parseStrokes(v: unknown): Stroke[] {
   if (!Array.isArray(v)) return []
   const out: Stroke[] = []
   for (const x of v) {
-    const r = parseStroke(x)
+    const r = parseStrokeDoServidor(x)
     if (r.ok) out.push(r.stroke)
   }
   return out
@@ -286,7 +306,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
       if (!state || (d.papel !== 'admin' && d.papel !== 'aluno') || !isHexColor(d.cor)) return bad('snapshot inválido.')
       const si = d.sessao
       const sessao: SessaoInfo | undefined = isObj(si) && isNum(si.expiraEm) ? { expiraEm: si.expiraEm, ...(isStr(si.id) ? { id: si.id } : {}) } : undefined
-      return { ok: true, msg: { type: 'snapshot', clientId, papel: d.papel, cor: d.cor, state, strokes: parseStrokes(d.strokes), ...(sessao ? { sessao } : {}), palavras: parseExtras(d.palavras) } }
+      return { ok: true, msg: { type: 'snapshot', clientId, papel: d.papel, cor: d.cor, state, strokes: parseStrokes(d.strokes), config: { alunosDesenham: isObj(d.config) && d.config.alunosDesenham === true }, autor: isStr(d.autor) ? d.autor : '', ...(sessao ? { sessao } : {}), palavras: parseExtras(d.palavras) } }
     }
     case 'presence': {
       if (!Array.isArray(d.users)) return bad('presence inválido.')
@@ -330,6 +350,10 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
       return isStr(d.id) ? { ok: true, msg: { type: 'stroke_remove', clientId, id: d.id } } : bad('stroke_remove inválido.')
     case 'strokes_clear':
       return { ok: true, msg: { type: 'strokes_clear', clientId } }
+    case 'strokes_add':
+      return { ok: true, msg: { type: 'strokes_add', clientId, strokes: parseStrokes(d.strokes) } }
+    case 'config':
+      return { ok: true, msg: { type: 'config', clientId, alunosDesenham: d.alunosDesenham === true } }
     case 'savedList': {
       if (!Array.isArray(d.items)) return bad('savedList inválido.')
       return { ok: true, msg: { type: 'savedList', clientId, items: d.items.map(parseMeta).filter((m): m is SavedMeta => m !== null) } }
@@ -341,7 +365,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
     }
     case 'stroke_add':
     case 'stroke_preview': {
-      const r = parseStroke(d.stroke)
+      const r = parseStrokeDoServidor(d.stroke)
       return r.ok ? { ok: true, msg: { type: d.type, clientId, stroke: r.stroke } } : bad('traço inválido.')
     }
     case 'cursor':
@@ -357,7 +381,7 @@ export function parseServerMessage(raw: unknown): ParseResult<ServerMessage> {
 }
 
 /** Tipos que só a admin pode enviar. */
-export const ADMIN_ONLY: ReadonlySet<ClientMessage['type']> = new Set(['save', 'reset', 'listSaved', 'open', 'deleteSaved', 'addPalavra', 'editPalavra', 'removePalavra', 'stroke_add', 'stroke_preview', 'stroke_remove', 'strokes_clear'])
+export const ADMIN_ONLY: ReadonlySet<ClientMessage['type']> = new Set(['save', 'reset', 'listSaved', 'open', 'deleteSaved', 'addPalavra', 'editPalavra', 'removePalavra', 'stroke_preview', 'strokes_clear', 'set_alunos_desenham'])
 
 export const canSend = (papel: Papel, type: ClientMessage['type']): boolean => papel === 'admin' || !ADMIN_ONLY.has(type)
 

@@ -15,7 +15,9 @@ export const ESPESSURA_PADRAO = 4
 
 /** Máximo de pontos por traço (depois da simplificação) e de traços por quadro. */
 export const MAX_PONTOS = 400
-export const MAX_TRACOS = 300
+export const MAX_TRACOS = 600
+/** Máximo de traços ENVIADOS por aluno (cerca de 11 caracteres: um caractere tem em média ~9 traços). */
+export const MAX_TRACOS_ALUNO = 100
 
 export const STROKE_ID_RE = /^[A-Za-z0-9_-]{4,40}$/
 
@@ -26,6 +28,8 @@ export interface Stroke {
   w: number
   /** Pontos achatados: [x0, y0, x1, y1, …], em inteiros, dentro do quadro. */
   pts: number[]
+  /** Quem desenhou: "admin" ou um código do aluno (hash da sessão dele). Só o servidor escreve; o cliente nunca manda. */
+  autor?: string
 }
 
 export const isCorId = (v: unknown): v is CorId => typeof v === 'string' && (COR_IDS as readonly string[]).includes(v)
@@ -56,4 +60,14 @@ export function parseStroke(v: unknown): StrokeResult {
     pts.push(Math.round(clamp(x, 0, CANVAS_W)), Math.round(clamp(y, 0, CANVAS_H)))
   }
   return { ok: true, stroke: { id: o.id, cor: o.cor, w: o.w, pts } }
+}
+
+export const AUTOR_ADMIN = 'admin'
+
+/** Traço vindo do servidor: o mesmo formato, mais o autor (se vier como texto curto). */
+export function parseStrokeDoServidor(v: unknown): StrokeResult {
+  const r = parseStroke(v)
+  if (!r.ok) return r
+  const autor = (v as { autor?: unknown }).autor
+  return typeof autor === 'string' && autor.length > 0 && autor.length <= 40 ? { ok: true, stroke: { ...r.stroke, autor } } : r
 }

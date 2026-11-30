@@ -436,13 +436,13 @@ describe('RealtimeBoardStore', () => {
   })
 
   it('no limite de traços o admin não envia mais um e vê o aviso', () => {
-    const cheio = Array.from({ length: 300 }, (_, i) => traco(`s-id${String(i).padStart(5, '0')}`))
+    const cheio = Array.from({ length: 600 }, (_, i) => traco(`s-id${String(i).padStart(5, '0')}`))
     const a = make('token-da-admin-123456')
     a.sock().open()
     a.sock().receive(snapshot({ papel: 'admin', cor: '#ffc933', strokes: cheio }))
     expect(a.store.addStroke(traco('s-novo0001') as never)).toBe(false)
     expect(a.sock().ofType('stroke_add')).toHaveLength(0)
-    expect(a.store.getMeta().error).toMatch(/300 traços/)
+    expect(a.store.getMeta().error).toMatch(/600 traços/)
   })
 
   it('traços de outra pessoa: snapshot, stroke_add, stroke_remove, strokes_clear e reset', () => {

@@ -3,7 +3,8 @@ import { acaoDeAdmin, type MsgAdmin, type Professora } from '../src/shared/acoes
 import type { Env } from './env'
 import palavrasData from '../src/data/palavras.json'
 import { CLOSE_BAD_ID, CLOSE_NO_ROOM, CLOSE_REPLACED, CLOSE_SESSION_EXPIRED, encode, parseClientMessage, type ClientMessage, type ErrorCode, type ServerMessage } from '../src/shared/protocol'
-import { decideRole, handleMessage, snapshotFor, toPresence, type RoomData } from '../src/shared/room'
+import { decideRole, handleMessage, sha256Hex, snapshotFor, toPresence, type RoomData } from '../src/shared/room'
+import { AUTOR_ADMIN } from '../src/shared/tracos'
 import { ExtrasCache } from '../src/shared/extrasCache'
 import { entrarComoAluno, expirou, type SessaoStore } from '../src/shared/sessoes'
 import type { Stroke } from '../src/shared/tracos'
@@ -24,6 +25,8 @@ interface Attachment {
   papel: Papel
   /** Fim da sessão de aluno (ms). Admin não tem. */
   expiraEm: number | null
+  /** Quem desenha por esta conexão: "admin", ou o código do aluno (hash da sessão dele, igual depois de recarregar a página). */
+  autor: string
 }
 
 /**
@@ -49,12 +52,13 @@ export class QuadroDurableObject extends DurableObject<Env> {
     super(ctx, env)
     // Ao acordar da hibernação, recarrega o que foi gravado.
     ctx.blockConcurrencyWhile(async () => {
-      const [state, strokes, hash] = await Promise.all([
+      const [state, strokes, hash, alunos] = await Promise.all([
         ctx.storage.get<BoardState>('state'),
         ctx.storage.get<Stroke[]>('strokes'),
         ctx.storage.get<string>('donoHash'),
+        ctx.storage.get<boolean>('alunosDesenham'),
       ])
-      this.data = { state: state ?? {}, strokes: strokes ?? [] }
+      this.data = { state: state ?? {}, strokes: strokes ?? [], alunosDesenham: alunos === true }
       this.donoHash = hash ?? null
     })
   }
@@ -83,7 +87,7 @@ export class QuadroDurableObject extends DurableObject<Env> {
     }
     await this.ctx.storage.deleteAll()
     this.donoHash = null
-    this.data = { state: {}, strokes: [] }
+    this.data = { state: {}, strokes: [], alunosDesenham: false }
     this.extras.limpar()
     return true
   }
@@ -98,7 +102,7 @@ export class QuadroDurableObject extends DurableObject<Env> {
       server.close(CLOSE_NO_ROOM, 'Sala não encontrada.')
     } else {
       // o papel só é decidido no join (o token vai na mensagem, nunca na URL)
-      server.serializeAttachment({ clientId: null, nome: null, papel: 'aluno', expiraEm: null } satisfies Attachment)
+      server.serializeAttachment({ clientId: null, nome: null, papel: 'aluno', expiraEm: null, autor: '' } satisfies Attachment)
     }
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -124,14 +128,16 @@ export class QuadroDurableObject extends DurableObject<Env> {
     const valida = (id: string) => VALID_PALAVRAS.has(id) || this.extras.lista.some((p) => p.id === id)
     const out = isAcaoDeAdmin(msg)
       ? await acaoDeAdmin(this.data, msg, att.papel, this.professora(), valida)
-      : handleMessage(this.data, msg, att.papel, valida)
+      : handleMessage(this.data, msg, att.papel, valida, att.autor)
     if (out.error) return this.sendError(ws, att.clientId, out.error.code, out.error.message)
 
-    this.data = { state: out.state, strokes: out.strokes }
+    this.data = { state: out.state, strokes: out.strokes, alunosDesenham: out.alunosDesenham }
     if (out.extras) this.extras.definir(out.extras)
     if (out.persistState) await this.ctx.storage.put('state', out.state)
     // traços: só os finalizados (e apagar/limpar/abrir quadro salvo); a prévia nunca chega aqui
     if (out.persistStrokes) await this.ctx.storage.put('strokes', out.strokes)
+    // a chave "alunos desenham" só grava quando a professora a muda
+    if (out.persistConfig) await this.ctx.storage.put('alunosDesenham', out.alunosDesenham)
     if (out.reply) ws.send(encode(out.reply))
     if (out.broadcast) this.broadcast(out.broadcast, out.toAll ? null : ws)
     for (const m of out.also ?? []) this.broadcast(m, null)
@@ -158,10 +164,13 @@ export class QuadroDurableObject extends DurableObject<Env> {
     const papel = await decideRole(msg.token, this.donoHash)
     // Aluno: sessão de 4 horas emitida (e conferida) aqui. Admin entra pelo token e não expira.
     let sessao: { id?: string; expiraEm: number } | undefined
+    let autor = AUTOR_ADMIN
     if (papel === 'aluno') {
       const r = await entrarComoAluno(msg.sessao, this.sessoes, Date.now())
       if (!r.ok) return this.expulsar(ws)
       sessao = { expiraEm: r.expiraEm, ...(r.novaId ? { id: r.novaId } : {}) }
+      // o autor dos traços do aluno vem da sessão dele: continua o mesmo ao recarregar a página (e não revela a sessão)
+      autor = 'a-' + (await sha256Hex(msg.sessao ?? r.novaId ?? clientId)).slice(0, 16)
     }
     // Mesmo clientId em outra conexão (ex.: aba duplicada): a mais nova assume, a antiga é fechada.
     for (const other of this.ctx.getWebSockets()) {
@@ -178,11 +187,11 @@ export class QuadroDurableObject extends DurableObject<Env> {
       return
     }
 
-    ws.serializeAttachment({ clientId, nome, papel, expiraEm: sessao?.expiraEm ?? null } satisfies Attachment)
+    ws.serializeAttachment({ clientId, nome, papel, expiraEm: sessao?.expiraEm ?? null, autor } satisfies Attachment)
     // Aluno: reaproveita o cache (uma única busca por acordar da sala, nunca uma por aluno). Admin: busca de novo,
     // porque é ela quem edita e uma palavra pode ter sido criada em outra sala.
     const extras = papel === 'admin' ? await this.extras.atualizar() : await this.extras.garantir()
-    ws.send(encode(snapshotFor(papel, clientId, this.data, sessao, extras)))
+    ws.send(encode(snapshotFor(papel, clientId, this.data, sessao, extras, autor)))
     this.broadcastPresence()
   }
 
