@@ -2,7 +2,8 @@ import { backoffDelay } from '../lib/backoff'
 import { throttle, type Throttled } from '../lib/throttle'
 import { CLOSE_BAD_ID, CLOSE_NO_ROOM, CLOSE_REPLACED, CLOSE_SESSION_EXPIRED, encode, parseServerMessage, type ClientMessage, type PresenceUser, type ServerMessage } from '../shared/protocol'
 import type { PalavraInput } from '../shared/palavras'
-import { MAX_TRACOS, type Stroke } from '../shared/tracos'
+import { dividirEnvio } from '../lib/tracosEnvio'
+import { MAX_TRACOS, MAX_TRACOS_ALUNO, type Stroke } from '../shared/tracos'
 import type { SavedMeta } from '../shared/professora'
 import type { Papel } from '../theme/presence'
 import type { BoardState, Instance, Move, Palavra, Pos } from '../types'
@@ -23,6 +24,10 @@ export interface Meta {
   aviso: string | null
   /** Palavras extras da admin (separadas das originais). */
   extras: Palavra[]
+  /** A professora liberou o desenho dos alunos? */
+  alunosDesenham: boolean
+  /** Meu código de autor nos traços ("admin", ou o do aluno); vazio até o snapshot chegar. */
+  autor: string
   users: PresenceUser[]
   /** Último erro vindo do servidor (ex.: sem permissão), para a barra mostrar. */
   error: string | null
@@ -117,7 +122,7 @@ export class RealtimeBoardStore implements BoardStore {
   constructor(private opts: RealtimeOptions) {
     this.nome = opts.nome
     this.sessao = opts.sessao ?? null
-    this.meta = { status: 'connecting', papel: null, cor: null, clientId: opts.clientId, saved: null, aviso: null, extras: [], users: [], error: null, motivo: null }
+    this.meta = { status: 'connecting', papel: null, cor: null, clientId: opts.clientId, saved: null, aviso: null, extras: [], alunosDesenham: false, autor: '', users: [], error: null, motivo: null }
     const ms = opts.throttleMs ?? 200
     this.sendCursorThrottled = throttle((p) => this.send({ type: 'cursor', clientId: this.opts.clientId, x: p.x, y: p.y }), ms)
     // prévia da caneta: no máximo ~1 envio a cada 200 ms, só em memória no servidor
@@ -238,7 +243,7 @@ export class RealtimeBoardStore implements BoardStore {
         }
         this.setState(m.state)
         this.setDrawing({ strokes: m.strokes, previews: {} })
-        this.setMeta({ status: 'open', papel: m.papel, cor: m.cor, error: null, extras: m.palavras ?? [] })
+        this.setMeta({ status: 'open', papel: m.papel, cor: m.cor, error: null, extras: m.palavras ?? [], alunosDesenham: m.config.alunosDesenham, autor: m.autor })
         break
       case 'presence': {
         const ids = new Set(m.users.map((u) => u.clientId))
@@ -277,6 +282,16 @@ export class RealtimeBoardStore implements BoardStore {
       }
       case 'stroke_remove':
         this.setDrawing({ ...this.drawing, strokes: this.drawing.strokes.filter((x) => x.id !== m.id) })
+        break
+      case 'strokes_add': {
+        // rascunho confirmado por um aluno: todos os traços de uma vez
+        const existentes = new Set(this.drawing.strokes.map((x) => x.id))
+        const novos = m.strokes.filter((x) => !existentes.has(x.id))
+        if (novos.length > 0) this.setDrawing({ ...this.drawing, strokes: [...this.drawing.strokes, ...novos] })
+        break
+      }
+      case 'config':
+        this.setMeta({ alunosDesenham: m.alunosDesenham })
         break
       case 'strokes_clear':
         this.setDrawing({ strokes: [], previews: {} })
@@ -443,9 +458,44 @@ export class RealtimeBoardStore implements BoardStore {
 
   /** Apaga um traço inteiro (aqui na hora e para todos). */
   removeStroke(id: string): void {
-    if (this.meta.papel !== 'admin' || !this.drawing.strokes.some((x) => x.id === id)) return
+    const alvo = this.drawing.strokes.find((x) => x.id === id)
+    if (!alvo) return
+    // a professora apaga qualquer traço; o aluno só os que ele mesmo enviou (o servidor confere de novo)
+    const meu = this.meta.papel === 'aluno' && this.meta.autor !== '' && alvo.autor === this.meta.autor
+    if (this.meta.papel !== 'admin' && !meu) return
     this.setDrawing({ ...this.drawing, strokes: this.drawing.strokes.filter((x) => x.id !== id) })
     this.send({ type: 'stroke_remove', clientId: this.opts.clientId, id })
+  }
+
+  /** Quantos traços ENVIADOS são meus (conta no limite por aluno). */
+  meusTracos(): number {
+    const a = this.meta.autor
+    return a === '' ? 0 : this.drawing.strokes.filter((x) => x.autor === a).length
+  }
+
+  /**
+   * Aluno confirma o rascunho: todos os traços vão numa mensagem só (ou em poucas, se forem muitos) e aparecem para todos.
+   * Só vale com a chave da professora ligada e dentro dos limites (cada aluno e o quadro).
+   */
+  addStrokes(strokes: Stroke[]): { ok: true } | { ok: false; erro: string } {
+    if (this.meta.papel !== 'aluno') return { ok: false, erro: 'Só o aluno envia rascunho.' }
+    if (!this.meta.alunosDesenham) return { ok: false, erro: 'A professora ainda não liberou o desenho para os alunos.' }
+    if (strokes.length === 0) return { ok: false, erro: 'O rascunho está vazio.' }
+    if (this.meusTracos() + strokes.length > MAX_TRACOS_ALUNO) {
+      return { ok: false, erro: `Cada aluno pode enviar até ${MAX_TRACOS_ALUNO} traços (você já enviou ${this.meusTracos()}).` }
+    }
+    if (this.drawing.strokes.length + strokes.length > MAX_TRACOS) return { ok: false, erro: `O quadro está cheio (até ${MAX_TRACOS} traços).` }
+    const meus = strokes.map((x) => ({ ...x, autor: this.meta.autor }))
+    this.setDrawing({ ...this.drawing, strokes: [...this.drawing.strokes, ...meus] })
+    for (const grupo of dividirEnvio(strokes)) this.send({ type: 'strokes_add', clientId: this.opts.clientId, strokes: grupo })
+    return { ok: true }
+  }
+
+  /** A professora liga ou desliga o desenho dos alunos (vale na hora para todos). */
+  setAlunosDesenham(ativo: boolean): void {
+    if (this.meta.papel !== 'admin') return
+    this.setMeta({ alunosDesenham: ativo })
+    this.send({ type: 'set_alunos_desenham', clientId: this.opts.clientId, ativo })
   }
 
   /** Apaga todos os desenhos (aqui na hora e para todos). */

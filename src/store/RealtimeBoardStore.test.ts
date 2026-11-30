@@ -556,4 +556,104 @@ describe('RealtimeBoardStore', () => {
     expect(a.sock().ofType('add')[0].instances).toHaveLength(2)
     expect(Object.keys(a.store.getState())).toHaveLength(2)
   })
+
+  // --- desenho dos alunos (rascunho confirmado) -------------------------------
+
+  const ANA = 'a-ana0000000000001'
+  const alunoAberto = (liberado: boolean, strokes: unknown[] = []) => {
+    const a = make()
+    a.sock().open()
+    a.sock().receive(snapshot({ config: { alunosDesenham: liberado }, autor: ANA, strokes }))
+    return a
+  }
+
+  it('o snapshot e o aviso "config" informam se os alunos podem desenhar', () => {
+    const a = alunoAberto(false)
+    expect(a.store.getMeta()).toMatchObject({ alunosDesenham: false, autor: ANA })
+    a.sock().receive({ type: 'config', clientId: 'prof-cliente-1', alunosDesenham: true })
+    expect(a.store.getMeta().alunosDesenham).toBe(true)
+  })
+
+  it('aluno com a chave desligada não envia rascunho', () => {
+    const a = alunoAberto(false)
+    const r = a.store.addStrokes([traco('s-um00001') as never])
+    expect(r.ok).toBe(false)
+    expect(a.sock().ofType('strokes_add')).toHaveLength(0)
+    expect(a.store.getDrawing().strokes).toEqual([])
+  })
+
+  it('aluno com a chave ligada: o rascunho inteiro vai numa única mensagem e aparece aqui na hora, com o meu autor', () => {
+    const a = alunoAberto(true)
+    const r = a.store.addStrokes([traco('s-um00001') as never, traco('s-dois0001') as never, traco('s-tres0001') as never])
+    expect(r).toEqual({ ok: true })
+    expect(a.sock().ofType('strokes_add')).toHaveLength(1)
+    expect(a.sock().ofType('strokes_add')[0].strokes).toHaveLength(3)
+    expect(a.store.getDrawing().strokes.map((x) => x.autor)).toEqual([ANA, ANA, ANA])
+    expect(a.store.meusTracos()).toBe(3)
+    // nada de prévia nem de envio traço a traço
+    expect(a.sock().ofType('stroke_add')).toHaveLength(0)
+    expect(a.sock().ofType('stroke_preview')).toHaveLength(0)
+  })
+
+  it('o aluno não usa o envio direto de um traço (isso é da professora) nem apaga todos', () => {
+    const a = alunoAberto(true)
+    expect(a.store.addStroke(traco('s-um00001') as never)).toBe(false)
+    a.store.clearStrokes()
+    a.store.previewStroke(traco('s-um00001') as never)
+    vi.advanceTimersByTime(1000)
+    for (const t of ['stroke_add', 'strokes_clear', 'stroke_preview']) expect(a.sock().ofType(t), t).toHaveLength(0)
+  })
+
+  it('limite por aluno: passando de 100 traços enviados, o envio é recusado antes de sair', () => {
+    const meus = Array.from({ length: 99 }, (_, i) => traco(`s-ana${String(i).padStart(5, '0')}`, { autor: ANA }))
+    const a = alunoAberto(true, meus)
+    const r = a.store.addStrokes([traco('s-x0000001') as never, traco('s-x0000002') as never])
+    expect(r.ok).toBe(false)
+    expect(a.sock().ofType('strokes_add')).toHaveLength(0)
+    expect(a.store.addStrokes([traco('s-x0000003') as never]).ok).toBe(true) // o 100º cabe
+  })
+
+  it('cada aluno apaga só o que enviou: o dos outros e o da professora ficam, sem mensagem', () => {
+    const a = alunoAberto(true, [traco('s-ana00001', { autor: ANA }), traco('s-bia00001', { autor: 'a-bia0000000000002' }), traco('s-prof0001', { autor: 'admin' })])
+    a.store.removeStroke('s-bia00001')
+    a.store.removeStroke('s-prof0001')
+    expect(a.sock().ofType('stroke_remove')).toHaveLength(0)
+    expect(a.store.getDrawing().strokes).toHaveLength(3)
+    a.store.removeStroke('s-ana00001')
+    expect(a.sock().ofType('stroke_remove')).toMatchObject([{ id: 's-ana00001' }])
+    expect(a.store.getDrawing().strokes.map((x) => x.id)).toEqual(['s-bia00001', 's-prof0001'])
+  })
+
+  it('a professora apaga o traço de qualquer aluno', () => {
+    const adm = make('token-da-admin-123456')
+    adm.sock().open()
+    adm.sock().receive(snapshot({ papel: 'admin', cor: '#ffc933', autor: 'admin', strokes: [traco('s-ana00001', { autor: ANA })] }))
+    adm.store.removeStroke('s-ana00001')
+    expect(adm.sock().ofType('stroke_remove')).toHaveLength(1)
+    expect(adm.store.getDrawing().strokes).toEqual([])
+  })
+
+  it('só a professora liga e desliga a chave; vale na hora na tela dela e vai ao servidor', () => {
+    const aluno = alunoAberto(false)
+    aluno.store.setAlunosDesenham(true)
+    expect(aluno.sock().ofType('set_alunos_desenham')).toHaveLength(0)
+    expect(aluno.store.getMeta().alunosDesenham).toBe(false)
+
+    const adm = make('token-da-admin-123456')
+    adm.sock().open()
+    adm.sock().receive(snapshot({ papel: 'admin', cor: '#ffc933', autor: 'admin' }))
+    adm.store.setAlunosDesenham(true)
+    expect(adm.store.getMeta().alunosDesenham).toBe(true)
+    expect(adm.sock().ofType('set_alunos_desenham')).toMatchObject([{ ativo: true }])
+  })
+
+  it('o rascunho enviado por outro aluno chega de uma vez, sem repetir o que já existe', () => {
+    const a = alunoAberto(true, [traco('s-um00001', { autor: 'a-bia0000000000002' })])
+    a.sock().receive({
+      type: 'strokes_add',
+      clientId: 'outro-cliente-1',
+      strokes: [traco('s-um00001', { autor: 'a-bia0000000000002' }), traco('s-dois0001', { autor: 'a-bia0000000000002' })],
+    })
+    expect(a.store.getDrawing().strokes.map((x) => x.id)).toEqual(['s-um00001', 's-dois0001'])
+  })
 })
