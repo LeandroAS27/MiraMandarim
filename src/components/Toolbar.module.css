@@ -41,3 +41,4 @@
 
 /* Escondida, só a aba aparece: o resto fica invisível (e fora da ordem de tabulação) depois que a barra termina de subir */
 .bar:not(.open) .actions, .bar:not(.open) .info { visibility: hidden; transition: visibility 0s 0.2s; }
+.msg { animation: fade-in var(--dur-media) var(--ease-out); }

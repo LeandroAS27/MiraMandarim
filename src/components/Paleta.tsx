@@ -90,7 +90,11 @@ export function Paleta({ isAdmin, podeDesenhar, selecionados, modo, onModo, cor,
         onClick={() => escolher('selecionar')}
       >
         <IconeSelecionar />
-        {selecionados > 0 && <span className={styles.contagem}>{selecionados}</span>}
+        {selecionados > 0 && (
+          <span key={selecionados} className={styles.contagem}>
+            {selecionados}
+          </span>
+        )}
       </button>
       {podeDesenhar && (
         <>

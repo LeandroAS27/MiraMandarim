@@ -25,6 +25,8 @@ interface Props {
 }
 
 const LARGURA = 264
+/** Tempo que o painel fica na tela sumindo (combina com --dur-rapida). */
+const SAIDA = 130
 
 /**
  * Menu suspenso. O painel vai para o <body> (portal) com posição fixa, para não ser cortado pela barra,
@@ -32,7 +34,10 @@ const LARGURA = 264
  */
 export function Menu({ rotulo, itens, onAberto }: Props) {
   const [aberto, setAberto] = useState(false)
-  const [pos, setPos] = useState({ top: 0, left: 0 })
+  const [pos, setPos] = useState({ top: 0, left: 0, origemX: 0 })
+  // o painel continua na tela por um instante depois de fechar, para a saída animada
+  const [visivel, setVisivel] = useState(false)
+  const [saindo, setSaindo] = useState(false)
   const botao = useRef<HTMLButtonElement>(null)
   const painel = useRef<HTMLDivElement>(null)
   const avisou = useRef(false)
@@ -50,8 +55,25 @@ export function Menu({ rotulo, itens, onAberto }: Props) {
   useLayoutEffect(() => {
     if (!aberto || !botao.current) return
     const r = botao.current.getBoundingClientRect()
-    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - LARGURA - 8)) })
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - LARGURA - 8))
+    // o menu cresce a partir do botão que o abriu (origem no centro do botão)
+    setPos({ top: r.bottom + 6, left, origemX: r.left + r.width / 2 - left })
   }, [aberto])
+
+  useEffect(() => {
+    if (aberto) {
+      setVisivel(true)
+      setSaindo(false)
+      return
+    }
+    if (!visivel) return
+    setSaindo(true)
+    const t = window.setTimeout(() => {
+      setVisivel(false)
+      setSaindo(false)
+    }, SAIDA)
+    return () => window.clearTimeout(t)
+  }, [aberto, visivel])
 
   useEffect(() => {
     if (!aberto) return
@@ -79,9 +101,15 @@ export function Menu({ rotulo, itens, onAberto }: Props) {
         {rotulo}
         <IconeSeta />
       </button>
-      {aberto &&
+      {visivel &&
         createPortal(
-          <div ref={painel} className={styles.painel} role="menu" aria-label={rotulo} style={{ top: pos.top, left: pos.left, width: LARGURA }}>
+          <div
+            ref={painel}
+            className={`${styles.painel} ${saindo ? styles.saindo : ''}`}
+            role="menu"
+            aria-label={rotulo}
+            style={{ top: pos.top, left: pos.left, width: LARGURA, transformOrigin: `${pos.origemX}px 0` }}
+          >
             {itens.map((it) => (
               <div key={it.id}>
                 {it.separadorAntes && <div className={styles.separador} role="separator" />}

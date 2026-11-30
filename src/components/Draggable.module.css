@@ -9,3 +9,8 @@
 .dup:hover { background: #0969da; }
 @media (hover: none) { .dup { opacity: 1; width: 28px; height: 28px; line-height: 28px; top: -10px; left: 24px; font-size: 16px; } }
 .selected { outline: 2px solid #0969da; outline-offset: 3px; border-radius: 10px; }
+/* Cartão que mudou de lugar por causa de OUTRA pessoa desliza (150 ms); o seu próprio arrasto e o soltar nunca têm transição */
+.wrap { pointer-events: auto; }
+.desliza { transition: left var(--dur-media) var(--ease-out), top var(--dur-media) var(--ease-out); }
+.novo { animation: cartao-entra var(--dur-lenta) var(--ease-out) backwards; }
+.saindoCartao { position: absolute; pointer-events: none; animation: cartao-sai var(--dur-rapida) var(--ease-out) forwards; }

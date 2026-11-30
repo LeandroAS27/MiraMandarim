@@ -161,7 +161,9 @@ export function Toolbar({ canClear, onClear, trayOpen, legendOpen, onToggleLegen
         <Menu rotulo="Mais" itens={mais} onAberto={onMenu} />
       </div>
       <div className={styles.info}>
-        <span className={styles.msg} aria-live="polite">{msg}</span>
+        <span key={msg} className={styles.msg} aria-live="polite">
+          {msg}
+        </span>
         {error && <span className={styles.err} role="alert">{error}</span>}
         <PresenceBar status={status} users={users} myClientId={myClientId} onChangeName={onChangeName} />
       </div>

@@ -26,9 +26,12 @@ import { StickyNote } from './StickyNote'
 import { Legend } from './Legend'
 import { pinyinEfetivo } from '../lib/pinyin'
 import { arrasteDePostitLigado, modoEfetivo, type Modo } from '../lib/desenho'
+import type { Instance } from '../types'
 import { alternar, cartoesNoRetangulo, limitarDeslocamento, moverGrupo, podar, retanguloEntre, unir, type Retangulo } from '../lib/selecao'
 import { COR_PADRAO, MAX_TRACOS_ALUNO, type CorId, type Stroke } from '../shared/tracos'
 import { DrawingLayer } from './DrawingLayer'
+import { CartaoSaindo } from './CartaoSaindo'
+import { ENTRADA_MS, SAIDA_MS, cartoesNovos, cartoesQueSairam, emOrdemFixa, ordemDeEmpilhamento } from '../lib/movimento'
 import { BarraRascunho } from './BarraRascunho'
 import { BarraSelecao } from './BarraSelecao'
 import { Paleta } from './Paleta'
@@ -125,6 +128,42 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
   const modoRef = useRef(modoAtivo)
   modoRef.current = modoAtivo
   const dragFim = useRef(0)
+
+  // Movimento: o cartão desliza quando OUTRA pessoa o move (nunca no seu próprio arrasto), entra ao ser criado e sai com fade.
+  const locais = useRef<Set<string>>(new Set())
+  const [, setTickLocal] = useState(0)
+  const marcarLocal = (ids: Iterable<string>) => {
+    for (const id of ids) locais.current.add(id)
+    window.setTimeout(() => {
+      locais.current.clear()
+      setTickLocal((n) => n + 1) // volta a permitir o deslize para os movimentos dos outros
+    }, 420)
+  }
+  const vistos = useRef<Set<string> | null>(null)
+  const estadoAnterior = useRef(instances)
+  const [novos, setNovos] = useState<Set<string>>(() => new Set())
+  const [saindo, setSaindo] = useState<Instance[]>([])
+  useEffect(() => {
+    if (meta.status !== 'open') return
+    if (vistos.current === null) {
+      // primeira carga (snapshot): nada anima, só o que chegar depois
+      vistos.current = new Set(Object.keys(instances))
+      estadoAnterior.current = instances
+      return
+    }
+    const criados = cartoesNovos(vistos.current, instances)
+    if (criados.length > 0) {
+      for (const id of criados) vistos.current.add(id)
+      setNovos((n) => new Set([...n, ...criados]))
+      window.setTimeout(() => setNovos((n) => new Set([...n].filter((id) => !criados.includes(id)))), ENTRADA_MS + 80)
+    }
+    const sairam = cartoesQueSairam(estadoAnterior.current, instances)
+    if (sairam.length > 0) {
+      setSaindo((l) => [...l, ...sairam])
+      window.setTimeout(() => setSaindo((l) => l.filter((x) => !sairam.includes(x))), SAIDA_MS + 60)
+    }
+    estadoAnterior.current = instances
+  }, [instances, meta.status])
   const { pedir, dialogo: dialogoConfirma } = useConfirm()
   const tela = useTelaCheia()
   // o que sumiu do quadro (outra pessoa removeu, ou o quadro foi trocado) sai da seleção
@@ -375,7 +414,10 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
         setSelecao(new Set())
       } else if (to) {
         const d = deslocamentoDoGrupo(data.instanceId, to)
-        if (d) moveInstances(moverGrupo(instancesRef.current, selecaoRef.current, d)) // uma mensagem para o grupo todo
+        if (d) {
+          marcarLocal(selecaoRef.current) // o seu próprio movimento não desliza (o cartão já estava no lugar sob o ponteiro)
+          moveInstances(moverGrupo(instancesRef.current, selecaoRef.current, d)) // uma mensagem para o grupo todo
+        }
       }
       return
     }
@@ -384,7 +426,10 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
       if (data.kind === 'instance') removeInstance(data.instanceId)
     } else if (to) {
       if (data.kind === 'bank') createInstance(data.palavraId, to)
-      else moveInstance(data.instanceId, to)
+      else {
+        marcarLocal([data.instanceId])
+        moveInstance(data.instanceId, to)
+      }
     } else if (data.kind === 'instance') {
       cancelPreview(data.instanceId) // solto fora de tudo: os outros voltam a ver o cartão onde está
     }
@@ -517,6 +562,8 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
     () => filtrarPalavras(todas, hsk, query),
     [todas, query, hsk],
   )
+  // empilhamento = ordem do estado (igual para todos); a renderização usa uma ordem fixa e só muda o z-index
+  const ordemZ = ordemDeEmpilhamento(instances)
   const sentence = useMemo(
     () => buildSentence(placed.map((i) => ({ palavra: palavraById[i.palavraId], pos: i.pos }))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -617,7 +664,8 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
               }}
               onPointerDown={onBgPointerDown}
             >
-              {placed.map((i) => (
+              <div className={styles.cartoes}>
+              {emOrdemFixa(placed).map((i) => (
                 <Draggable
                   key={i.instanceId}
                   instance={i}
@@ -629,8 +677,13 @@ export function Board({ boardId, nome, token, clientId, onChangeName, onNewRoom,
                   selected={selecao.has(i.instanceId)}
                   offset={dragDelta && selecao.has(i.instanceId) && i.instanceId !== activeId ? dragDelta : undefined}
                   onClickCard={onCardClick}
+                  z={ordemZ.get(i.instanceId) ?? 1}
+                  deslizar={!locais.current.has(i.instanceId)}
+                  novo={novos.has(i.instanceId)}
                 />
               ))}
+              {saindo.map((i) => palavraById[i.palavraId] && <CartaoSaindo key={'saindo-' + i.instanceId} instance={i} palavra={palavraById[i.palavraId]} pinyin={pinyinTela} />)}
+              </div>
               {marquee && <div className={styles.marquee} style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
               <DrawingLayer
                 store={store}

@@ -11,3 +11,5 @@
 .primary, .secondary { font: inherit; padding: 9px 16px; border-radius: 8px; cursor: pointer; border: 1px solid #23262b; }
 .primary { background: #23262b; color: #fff; }
 .secondary { background: #fff; color: #23262b; border-color: #c9ced6; }
+.backdrop { animation: fade-in var(--dur-media) var(--ease-out); }
+.card { animation: pop-in var(--dur-lenta) var(--ease-out); }

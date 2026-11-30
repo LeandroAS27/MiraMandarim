@@ -14,7 +14,12 @@ interface Props {
 export function BarraSelecao({ quantidade, onDuplicar, onApagar, onSoltar }: Props) {
   return (
     <div className={styles.barra} role="toolbar" aria-label="Cartões selecionados">
-      <span className={styles.conta}>{quantidade === 1 ? '1 selecionado' : `${quantidade} selecionados`}</span>
+      <span className={styles.conta}>
+        <span key={quantidade} className={styles.pulso}>
+          {quantidade}
+        </span>{' '}
+        {quantidade === 1 ? 'selecionado' : 'selecionados'}
+      </span>
       <button type="button" onClick={onDuplicar} title="Duplicar os selecionados (Ctrl+D)">
         Duplicar
       </button>

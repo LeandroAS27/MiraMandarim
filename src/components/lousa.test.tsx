@@ -295,6 +295,9 @@ describe('barra do topo enxuta, com menus', () => {
     expect(itens.join('|')).not.toMatch(/Minhas salas|Sair|Limpar|Salvar|Copiar/)
   })
 
+  /** A saída dos menus dura um instante (animação): espera ela terminar. */
+  const esperarSaida = () => act(async () => { await new Promise((r) => setTimeout(r, 200)) })
+
   it('menu Quadro (admin): salvar, abrir, adicionar palavra e limpar com confirmação', async () => {
     const p = props()
     const div = render(<Toolbar {...p} />)
@@ -310,6 +313,7 @@ describe('barra do topo enxuta, com menus', () => {
 
     abrirMenu(div, /^Quadro/)
     await act(async () => porNome(document.body, /^Limpar quadro/)?.click())
+    await esperarSaida()
     expect(p.onClear).not.toHaveBeenCalled() // pede confirmação
     await act(async () => porNome(document.body, /^Limpar quadro/)?.click()) // botão vermelho do cartão
     expect(p.onClear).toHaveBeenCalledTimes(1)
@@ -335,18 +339,20 @@ describe('barra do topo enxuta, com menus', () => {
     expect(p.onPrefs).toHaveBeenCalledWith({ pinFrase: true })
   })
 
-  it('o menu fecha com Esc e ao tocar fora', () => {
+  it('o menu fecha com Esc e ao tocar fora', async () => {
     const div = render(<Toolbar {...props()} />)
     abrirMenu(div, /^Mais/)
     expect(document.querySelector('[role="menu"]')).not.toBeNull()
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
+    await esperarSaida()
     expect(document.querySelector('[role="menu"]')).toBeNull()
     abrirMenu(div, /^Mais/)
     act(() => {
       document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
     })
+    await esperarSaida()
     expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 })

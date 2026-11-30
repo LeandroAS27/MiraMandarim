@@ -17,6 +17,8 @@ export interface ConfirmOpcoes {
 export const confirmacaoValida = (digitado: string, exigido: string): boolean => digitado.trim() === exigido.trim()
 
 interface Props extends ConfirmOpcoes {
+  /** Fechando: o cartão some com um fade antes de sair da tela. */
+  saindo?: boolean
   onConfirmar: () => void
   onCancelar: () => void
 }
@@ -25,7 +27,7 @@ interface Props extends ConfirmOpcoes {
  * Cartão de confirmação no lugar do `window.confirm` do navegador. Aparece por cima de tudo
  * (portal no body), fecha com Esc ou clicando fora, e pode exigir que se digite o nome do que será apagado.
  */
-export function ConfirmDialog({ titulo, mensagem, confirmar, perigo, exigir, onConfirmar, onCancelar }: Props) {
+export function ConfirmDialog({ titulo, mensagem, confirmar, perigo, exigir, saindo, onConfirmar, onCancelar }: Props) {
   const [texto, setTexto] = useState('')
   const cancelar = useRef<HTMLButtonElement>(null)
   const liberado = exigir === undefined || confirmacaoValida(texto, exigir)
@@ -47,7 +49,7 @@ export function ConfirmDialog({ titulo, mensagem, confirmar, perigo, exigir, onC
   }, [perigo, exigir])
 
   return createPortal(
-    <div className={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onCancelar()}>
+    <div className={`${styles.backdrop} ${saindo ? styles.saindo : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onCancelar()}>
       <div className={styles.card} role="alertdialog" aria-modal="true" aria-labelledby="cd-titulo" aria-describedby="cd-msg">
         <h2 id="cd-titulo" className={perigo ? styles.perigoTitulo : undefined}>
           {titulo}

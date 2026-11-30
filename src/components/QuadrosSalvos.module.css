@@ -19,3 +19,5 @@
 .err { margin: 0; color: #b42318; font-size: 0.9rem; }
 .row { display: flex; justify-content: flex-end; margin-top: 6px; }
 .card select { font: inherit; padding: 9px 11px; border: 1px solid #c9ced6; border-radius: 8px; background: #fff; }
+.backdrop { animation: fade-in var(--dur-media) var(--ease-out); }
+.card { animation: pop-in var(--dur-lenta) var(--ease-out); }

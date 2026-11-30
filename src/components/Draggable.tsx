@@ -20,6 +20,12 @@ interface Props {
   offset?: { x: number; y: number }
   /** Clique no cartão (seleção: Ctrl/Shift+clique, ou toque no modo Selecionar). */
   onClickCard?: (instanceId: string, e: React.MouseEvent) => void
+  /** Posição na ordem de empilhamento (1 = embaixo): vira o z-index. */
+  z: number
+  /** A posição mudou por causa de outra pessoa: o cartão desliza. Falso nos seus próprios movimentos (sem transição). */
+  deslizar: boolean
+  /** Acabou de ser criado: entra com um leve crescimento. */
+  novo: boolean
 }
 
 /**
@@ -28,7 +34,7 @@ interface Props {
  * transform, e o DragOverlay precisa partir do ponto certo.
  * Durante o arraste quem aparece é o DragOverlay; este fica invisível no lugar.
  */
-export const Draggable = memo(function Draggable({ instance, palavra, pinyin, showTraducao, onRemove, onDuplicate, selected, offset, onClickCard }: Props) {
+export const Draggable = memo(function Draggable({ instance, palavra, pinyin, showTraducao, onRemove, onDuplicate, selected, offset, onClickCard, z, deslizar, novo }: Props) {
   const { instanceId, pos } = instance
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: instanceId,
@@ -39,7 +45,7 @@ export const Draggable = memo(function Draggable({ instance, palavra, pinyin, sh
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      className={`${styles.wrap} ${selected ? styles.selected : ''}`}
+      className={`${styles.wrap} ${selected ? styles.selected : ''} ${deslizar ? styles.desliza : ''} ${novo ? styles.novo : ''}`}
       onClick={(e) => onClickCard?.(instanceId, e)}
       aria-selected={selected || undefined}
       onKeyDown={(e) => {
@@ -55,7 +61,7 @@ export const Draggable = memo(function Draggable({ instance, palavra, pinyin, sh
         left: pos.x,
         top: pos.y,
         // a ordem de empilhamento é a ordem dos cartões no estado (igual para todos): o último movido fica por cima
-        zIndex: 1,
+        zIndex: z,
         opacity: isDragging ? 0 : 1,
         transform: offset ? `translate(${offset.x}px, ${offset.y}px)` : undefined,
       }}

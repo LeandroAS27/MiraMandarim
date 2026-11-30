@@ -353,6 +353,17 @@ Cada **frase** tem hanzi, pinyin e a **tradução palavra por palavra** (sem tra
 - As barras de rolagem do quadro ficam escondidas; dá para arrastar o fundo, usar a roda/trackpad ou o dedo.
 - Abaixo de 700 px de largura, o banco vira uma gaveta embaixo (começa fechada). No toque, arrastar um cartão começa ao **segurar um instante** (200 ms).
 
+## Movimento (animações)
+
+Inspirado em transitions.dev. Princípio: **animar mudanças, nunca o arrasto**.
+
+- Quando *outra pessoa* move um cartão, ele desliza até o novo lugar; o seu próprio arrasto/soltar não tem transição.
+- Cartões criados entram com um leve "pop"; cartões removidos somem com fade.
+- Menus (origem no botão), cartões de confirmação, contagem de selecionados e mensagens da barra abrem/fecham suavemente.
+- Durações e curva ficam em tokens (`--dur-rapida`, `--dur-media`, `--dur-lenta`, `--ease-out`) em `src/styles/global.css`.
+- `prefers-reduced-motion` desliga tudo globalmente.
+- A ordem de empilhamento vem do estado (`z-index`); o DOM renderiza em ordem fixa para não cancelar transições.
+
 ## Estrutura
 
 ```

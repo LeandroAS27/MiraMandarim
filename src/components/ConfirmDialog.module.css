@@ -13,3 +13,7 @@
 .row .perigo { background: #cf222e; color: #fff; border-color: #cf222e; }
 .row .perigo:hover:not(:disabled) { background: #a40e26; }
 .row button:disabled { opacity: 0.5; cursor: not-allowed; }
+.backdrop { animation: fade-in var(--dur-media) var(--ease-out); }
+.card { animation: pop-in var(--dur-lenta) var(--ease-out); }
+.backdrop.saindo { animation: fade-out var(--dur-rapida) var(--ease-out) forwards; }
+.backdrop.saindo .card { animation: pop-out var(--dur-rapida) var(--ease-out) forwards; }

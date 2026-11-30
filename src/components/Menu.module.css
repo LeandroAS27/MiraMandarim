@@ -9,3 +9,5 @@
 .texto small { color: #6b7280; font-size: 0.75rem; }
 .perigo .texto small { color: #b42318; }
 .separador { height: 1px; margin: 5px 4px; background: #e3e6eb; }
+.painel { animation: menu-in var(--dur-rapida) var(--ease-out); }
+.painel.saindo { animation: menu-out var(--dur-rapida) var(--ease-out) forwards; pointer-events: none; }
